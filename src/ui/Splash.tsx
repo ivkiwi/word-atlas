@@ -4,19 +4,11 @@ import { play } from "../lib/audio";
 import { VOICE_LINES } from "../config";
 import { dayKey, store } from "../store/store";
 import { Mark } from "./Logo";
+import { SPLASH_SEEN_KEY } from "./splashState";
 
-const SEEN_KEY = "word-atlas:splash";
+export { shouldShowSplash } from "./splashState";
 
-export function shouldShowSplash() {
-  if (!store.get().settings.splash) return false;
-  const h = location.hash.replace(/^#\/?/, "");
-  if (h && !h.startsWith("?")) return false;
-  try {
-    return localStorage.getItem(SEEN_KEY) !== dayKey();
-  } catch {
-    return true;
-  }
-}
+const SEEN_KEY = SPLASH_SEEN_KEY;
 
 export function Splash({ onDone }: { onDone: () => void }) {
   const [phase, setPhase] = useState<"ready" | "open">("ready");

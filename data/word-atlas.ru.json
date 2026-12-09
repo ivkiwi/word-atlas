@@ -4887,7 +4887,7 @@
   "id": "line"
  },
  {
-  "w": "Mister",
+  "w": "Mr",
   "uk": "/ˈmɪstə/",
   "us": "/ˈmɪstɚ/",
   "senses": [
@@ -4899,22 +4899,22 @@
   ],
   "ex": [
    {
-    "en": "The children greeted their new neighbour as Mister Green.",
-    "ru": "Дети поздоровались с новым соседом, назвав его мистером Грином."
+    "en": "The children greeted their new neighbour, Mr Green.",
+    "ru": "Дети поздоровались с новым соседом, мистером Грином."
    },
    {
-    "en": "In formal interviews, candidates may address a male interviewer as Mister followed by his surname.",
-    "ru": "На официальном собеседовании кандидат может обращаться к мужчине-интервьюеру, используя Mister перед его фамилией."
+    "en": "The panel invited Mr Patel to explain how his proposal would improve local bus services.",
+    "ru": "Комиссия попросила мистера Пателя объяснить, как его предложение улучшит работу местных автобусов."
    }
   ],
   "col": [
-   "Mister President｜господин президент",
-   "Mister Chairman｜господин председатель"
+   "Mr President｜господин президент",
+   "Mr Chairman｜господин председатель"
   ],
   "fam": [],
   "syn": [],
   "ant": [],
-  "tip": "Обычно пишется Mr (в американском английском Mr.), произносится Mister и ставится перед фамилией.",
+  "tip": "Mr ставится перед фамилией или полным именем; в американском английском обычно пишут Mr., читается mister.",
   "cefr": "A1",
   "topic": "daily",
   "note": "",
@@ -13854,7 +13854,7 @@
   "id": "singer"
  },
  {
-  "w": "TRUE",
+  "w": "true",
   "uk": "/truː/",
   "us": "/truː/",
   "senses": [
@@ -13876,11 +13876,11 @@
   ],
   "ex": [
    {
-    "en": "Is it TRUE that your cat can open doors?",
+    "en": "Is it true that your cat can open doors?",
     "ru": "Правда ли, что твой кот умеет открывать двери?"
    },
    {
-    "en": "Students must assess whether online claims are TRUE before using them as evidence in academic essays.",
+    "en": "Students must assess whether online claims are true before using them as evidence in academic essays.",
     "ru": "Прежде чем использовать утверждения из интернета как доказательства в учебных эссе, студенты должны оценить их достоверность."
    }
   ],
@@ -17395,8 +17395,8 @@
   "senses": [
    {
     "pos": "прил.",
-    "en": "Having a colour between black and white.",
-    "ru": "серый; седой"
+    "en": "Having a colour between black and white, or looking dark and gloomy.",
+    "ru": "серый; седой; пасмурный, мрачный"
    },
    {
     "pos": "сущ.",
@@ -17431,7 +17431,7 @@
   ],
   "syn": [],
   "ant": [],
-  "tip": "grey — британское написание, gray — американское.",
+  "tip": "В британском английском чаще пишут grey, в американском — gray. Может означать серый цвет, мрачность, а как глагол — седеть.",
   "cefr": "A1",
   "topic": "daily",
   "note": "",
@@ -26279,7 +26279,7 @@
   "fam": [],
   "syn": [],
   "ant": [],
-  "tip": "Единица длины по-британски metre, по-американски meter; множественное число — metres.",
+  "tip": "Метр как единица длины и стихотворный размер по-британски пишутся metre, по-американски meter. Измерительный прибор — всегда meter.",
   "cefr": "A1",
   "topic": "science",
   "note": "",
@@ -39312,7 +39312,7 @@
    "coordinate"
   ],
   "ant": [],
-  "tip": "organise характерно для британского английского; американское написание обычно organize.",
+  "tip": "В британском английском обычно organise, но встречается и organize; в американском — organize.",
   "cefr": "A2",
   "topic": "work",
   "note": "",
@@ -54844,14 +54844,14 @@
   "id": "professor"
  },
  {
-  "w": "headphone",
-  "uk": "/ˈhedfəʊn/",
-  "us": "/ˈhedfoʊn/",
+  "w": "headphones",
+  "uk": "/ˈhedfəʊnz/",
+  "us": "/ˈhedfoʊnz/",
   "senses": [
    {
     "pos": "сущ.",
-    "en": "one of two earpieces worn over the ears for listening",
-    "ru": "один наушник из пары"
+    "en": "A device worn over or in the ears for listening to sound.",
+    "ru": "наушники"
    }
   ],
   "ex": [
@@ -54874,7 +54874,7 @@
    "earpiece"
   ],
   "ant": [],
-  "tip": "В быту обычно используют множественное число headphones; одна пара — a pair of headphones.",
+  "tip": "Пара наушников — обычно headphones (a pair of headphones). Единственное число headphone может означать один наушник.",
   "cefr": "A2",
   "topic": "technology",
   "note": "",
@@ -55096,7 +55096,7 @@
   "id": "jazz"
  },
  {
-  "w": "kilogramme",
+  "w": "kilogram",
   "uk": "/ˈkɪləɡræm/",
   "us": "/ˈkɪləɡræm/",
   "senses": [
@@ -55108,18 +55108,18 @@
   ],
   "ex": [
    {
-    "en": "We bought a kilogramme of apples at the market.",
+    "en": "We bought a kilogram of apples at the market.",
     "ru": "Мы купили на рынке килограмм яблок."
    },
    {
-    "en": "Producing a kilogramme of beef generally requires more water than producing the same weight of vegetables.",
+    "en": "Producing a kilogram of beef generally requires more water than producing the same weight of vegetables.",
     "ru": "На производство килограмма говядины обычно требуется больше воды, чем на такое же количество овощей."
    }
   ],
   "col": [
-   "a kilogramme of rice｜килограмм риса",
-   "half a kilogramme｜полкилограмма",
-   "per kilogramme｜за килограмм"
+   "a kilogram of rice｜килограмм риса",
+   "half a kilogram｜полкилограмма",
+   "per kilogram｜за килограмм"
   ],
   "fam": [],
   "syn": [
@@ -55127,7 +55127,7 @@
    "kilo"
   ],
   "ant": [],
-  "tip": "Британский вариант написания; kilogram распространённее. К обозначению kg не добавляют s.",
+  "tip": "kilogram — единица массы. Встречается и британский вариант kilogramme; к обозначению kg не добавляют s.",
   "cefr": "A2",
   "topic": "daily",
   "note": "",
@@ -58168,7 +58168,7 @@
   "id": "careful"
  },
  {
-  "w": "FALSE",
+  "w": "false",
   "uk": "/fɔːls/",
   "us": "/fɔːls/",
   "senses": [
@@ -58190,11 +58190,11 @@
   ],
   "ex": [
    {
-    "en": "That rumour about our neighbour is completely FALSE.",
+    "en": "That rumour about our neighbour is completely false.",
     "ru": "Этот слух о нашем соседе совершенно ложный."
    },
    {
-    "en": "Claims that all online information is reliable are FALSE, so students should learn to evaluate sources critically.",
+    "en": "Claims that all online information is reliable are false, so students should learn to evaluate sources critically.",
     "ru": "Утверждения о достоверности всей информации в интернете неверны, поэтому школьников нужно учить критически оценивать источники."
    }
   ],
@@ -75660,8 +75660,8 @@
   "senses": [
    {
     "pos": "сущ.",
-    "en": "Repeated activity done to improve a skill.",
-    "ru": "практика; тренировка"
+    "en": "Repeated training, or the use of knowledge or ideas in real situations.",
+    "ru": "практика; тренировка; применение на деле"
    },
    {
     "pos": "сущ.",
@@ -75669,9 +75669,9 @@
     "ru": "принятый порядок"
    },
    {
-    "pos": "сущ.",
-    "en": "The actual use of an idea, method, or skill.",
-    "ru": "практическое применение"
+    "pos": "гл.",
+    "en": "To do something repeatedly to improve a skill, or to work in a profession such as medicine or law.",
+    "ru": "практиковаться; заниматься (профессией) (амер.)"
    }
   ],
   "ex": [
@@ -75680,8 +75680,8 @@
     "ru": "Ежедневные занятия помогли мне увереннее играть на гитаре."
    },
    {
-    "en": "Schools should give students opportunities to put scientific knowledge into practice through experiments and practical projects.",
-    "ru": "Школы должны давать возможность применять научные знания в опытах и практических проектах."
+    "en": "Language learners can practice speaking regularly through short conversations with classmates.",
+    "ru": "Изучающие язык могут регулярно практиковаться в разговоре, коротко беседуя с одногруппниками."
    }
   ],
   "col": [
@@ -75697,7 +75697,7 @@
   ],
   "syn": [],
   "ant": [],
-  "tip": "В британском английском существительное — practice, глагол — practise; в американском оба пишутся practice.",
+  "tip": "practice — существительное и в британском, и в американском английском; в американском это ещё и глагол. Британский глагол пишется practise.",
   "cefr": "A2",
   "topic": "education",
   "note": "",
@@ -314090,8 +314090,7 @@
   ],
   "fam": [],
   "syn": [
-   "sticky",
-   "viscous"
+   "sticky"
   ],
   "ant": [],
   "tip": "Glutinous означает клейкость; клейкий рис сам по себе не содержит gluten — глютен.",
@@ -316076,7 +316075,7 @@
   "id": "multifarious"
  },
  {
-  "w": "propellent",
+  "w": "propellant",
   "uk": "/prəˈpelənt/",
   "us": "/prəˈpelənt/",
   "senses": [
@@ -316093,29 +316092,28 @@
   ],
   "ex": [
    {
-    "en": "This spray can uses compressed air as its propellent.",
+    "en": "This spray can uses compressed air as its propellant.",
     "ru": "В этом аэрозольном баллоне вытесняющим веществом служит сжатый воздух."
    },
    {
-    "en": "Developing cleaner rocket propellents could reduce the environmental impact of the growing commercial space industry.",
+    "en": "Developing cleaner rocket propellants could reduce the environmental impact of the growing commercial space industry.",
     "ru": "Разработка более чистого ракетного топлива могла бы снизить экологическое воздействие растущей коммерческой космонавтики."
    }
   ],
   "col": [
-   "rocket propellent｜ракетное топливо",
-   "liquid propellent｜жидкое ракетное топливо",
-   "propellent gas｜газ-вытеснитель"
+   "rocket propellant｜ракетное топливо",
+   "liquid propellant｜жидкое ракетное топливо",
+   "propellant gas｜газ-вытеснитель"
   ],
   "fam": [
    "propel (гл.)",
-   "propulsion (сущ.)",
-   "propellant (сущ.)"
+   "propulsion (сущ.)"
   ],
   "syn": [
    "propellant"
   ],
   "ant": [],
-  "tip": "Менее распространённое написание propellant; предпочтительнее последнее.",
+  "tip": "propellant — вещество, создающее тягу или вытесняющее содержимое баллона. Реже встречается написание propellent.",
   "cefr": "C2",
   "topic": "technology",
   "note": "",

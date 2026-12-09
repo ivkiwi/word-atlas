@@ -8,6 +8,7 @@ import { Illustration } from "./Illustration";
 import { Speak } from "./Speak";
 import { shareWord } from "./share";
 import { openWord } from "../lib/router";
+import { InteractiveSentence } from "./WordLookup";
 
 export function Highlight({ text, word }: { text: string; word: string }) {
   const parts = splitHighlight(text, word);
@@ -21,7 +22,13 @@ export function Highlight({ text, word }: { text: string; word: string }) {
   );
 }
 
-export function Pronounce({ entry, refw }: { entry: Entry; refw: WordRef | Entry }) {
+export function Pronounce({
+  entry,
+  refw,
+}: {
+  entry: Entry;
+  refw: WordRef | Entry;
+}) {
   const atlas = useAtlas();
   const accent = useStore((s) => s.settings.accent);
   const both = entry.uk && entry.us && entry.uk !== entry.us;
@@ -31,26 +38,36 @@ export function Pronounce({ entry, refw }: { entry: Entry; refw: WordRef | Entry
   if (!both && items[0][2] === "") return null;
   return (
     <div className="pron">
-      {(accent === "us" ? [...items].reverse() : items).map(([acc, label, ipa]) => (
-        <Speak
-          key={acc}
-          url={atlas.audio(refw, acc)}
-          text={entry.w}
-          accent={acc}
-          size="sm"
-          label={
-            <>
-              <em>{label}</em>
-              <span className="ipa">{ipa}</span>
-            </>
-          }
-        />
-      ))}
+      {(accent === "us" ? [...items].reverse() : items).map(
+        ([acc, label, ipa]) => (
+          <Speak
+            key={acc}
+            url={atlas.audio(refw, acc)}
+            text={entry.w}
+            accent={acc}
+            size="sm"
+            label={
+              <>
+                <em>{label}</em>
+                <span className="ipa">{ipa}</span>
+              </>
+            }
+          />
+        ),
+      )}
     </div>
   );
 }
 
-export function EntryView({ entry, mode = "detail", eager = true }: { entry: Entry; mode?: "detail" | "intro" | "reveal"; eager?: boolean }) {
+export function EntryView({
+  entry,
+  mode = "detail",
+  eager = true,
+}: {
+  entry: Entry;
+  mode?: "detail" | "intro" | "reveal";
+  eager?: boolean;
+}) {
   const atlas = useAtlas();
   const ref = atlas.byId.get(entry.id);
   const card = useStore((s) => s.progress.cards[entry.id]);
@@ -59,11 +76,21 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
   const topicIdx = atlas.topics.findIndex((t) => t[0] === entry.topic);
   const topic = atlas.topics[topicIdx];
   const exUrls = [atlas.audio(entry, "ex"), atlas.audio(entry, "ex2")];
-  const famLinks = entry.fam.map((f) => {
-    const w = f.replace(/\s*\(.*\)\s*$/, "").trim().toLowerCase();
-    const hit = atlas.words.find((x) => x.word.toLowerCase() === w);
-    return { label: f, id: hit?.id };
-  });
+  const lookupRelation = (raw: string) => {
+    const clean = raw.trim().toLowerCase();
+    const hit =
+      atlas.byWord.get(clean) ??
+      atlas.byWord.get(
+        raw
+          .replace(/\s*\(.*\)\s*$/, "")
+          .trim()
+          .toLowerCase(),
+      );
+    return { label: raw, id: hit && hit.id !== entry.id ? hit.id : undefined };
+  };
+  const famLinks = entry.fam.map(lookupRelation);
+  const synLinks = entry.syn.map(lookupRelation);
+  const antLinks = entry.ant.map(lookupRelation);
   const status = card ? (isMastered(card) ? "Освоено" : "Изучается") : null;
 
   return (
@@ -74,7 +101,9 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
       <div className="entry-body">
         <header className="entry-head">
           <div className="entry-tags">
-            <span className={`chip chip-level lv-${entry.cefr}`}>{entry.cefr}</span>
+            <span className={`chip chip-level lv-${entry.cefr}`}>
+              {entry.cefr}
+            </span>
             {topic && <span className="chip">{topic[1]}</span>}
             {status && <span className={`chip chip-status ${status === "Освоено" ? "is-done" : ""}`}>{status}</span>}
           </div>
@@ -123,8 +152,22 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
                 <li key={i}>
                   {entry.ex.length > 1 && <span className={`ex-tag ${i ? "is-ielts" : ""}`}>{i ? "Контекст IELTS" : "На каждый день"}</span>}
                   <p className="ex-en" lang="en">
-                    <Highlight text={x.en} word={entry.w} />
-                    <Speak url={exUrls[i] ?? null} text={x.en} accent={i === 1 && exUrls[1] ? "us" : accent} size="sm" className="ex-speak" />
+                    {mode === "detail" ? (
+                      <InteractiveSentence
+                        text={x.en}
+                        word={entry.w}
+                        entryId={entry.id}
+                      />
+                    ) : (
+                      <Highlight text={x.en} word={entry.w} />
+                    )}
+                    <Speak
+                      url={exUrls[i] ?? null}
+                      text={x.en}
+                      accent={i === 1 && exUrls[1] ? "us" : accent}
+                      size="sm"
+                      className="ex-speak"
+                    />
                   </p>
                   <p className="ex-ru">{x.ru}</p>
                 </li>
@@ -150,7 +193,9 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
           </section>
         )}
 
-        {(famLinks.length > 0 || entry.syn.length > 0 || entry.ant.length > 0) && (
+        {(famLinks.length > 0 ||
+          synLinks.length > 0 ||
+          antLinks.length > 0) && (
           <section className="block relations">
             {famLinks.length > 0 && (
               <div>
@@ -158,7 +203,12 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
                 <p>
                   {famLinks.map((f) =>
                     f.id && mode === "detail" ? (
-                      <button key={f.label} className="link" onClick={() => openWord(f.id!)}>
+                      <button
+                        type="button"
+                        key={f.label}
+                        className="link"
+                        onClick={() => openWord(f.id!)}
+                      >
                         {f.label}
                       </button>
                     ) : (
@@ -168,16 +218,46 @@ export function EntryView({ entry, mode = "detail", eager = true }: { entry: Ent
                 </p>
               </div>
             )}
-            {entry.syn.length > 0 && (
+            {synLinks.length > 0 && (
               <div>
                 <h3 className="eyebrow">Синонимы</h3>
-                <p>{entry.syn.map((s) => <span key={s}>{s}</span>)}</p>
+                <p>
+                  {synLinks.map((s) =>
+                    s.id && mode === "detail" ? (
+                      <button
+                        type="button"
+                        key={s.label}
+                        className="link"
+                        onClick={() => openWord(s.id!)}
+                      >
+                        {s.label}
+                      </button>
+                    ) : (
+                      <span key={s.label}>{s.label}</span>
+                    ),
+                  )}
+                </p>
               </div>
             )}
-            {entry.ant.length > 0 && (
+            {antLinks.length > 0 && (
               <div>
                 <h3 className="eyebrow">Антонимы</h3>
-                <p>{entry.ant.map((s) => <span key={s}>{s}</span>)}</p>
+                <p>
+                  {antLinks.map((a) =>
+                    a.id && mode === "detail" ? (
+                      <button
+                        type="button"
+                        key={a.label}
+                        className="link"
+                        onClick={() => openWord(a.id!)}
+                      >
+                        {a.label}
+                      </button>
+                    ) : (
+                      <span key={a.label}>{a.label}</span>
+                    ),
+                  )}
+                </p>
               </div>
             )}
           </section>

@@ -39,7 +39,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
               if (e.key === "Escape") onClose();
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setSel((s) => Math.min(results.length - 1, s + 1));
+                setSel((s) => (results.length ? Math.min(results.length - 1, s + 1) : 0));
               }
               if (e.key === "ArrowUp") {
                 e.preventDefault();

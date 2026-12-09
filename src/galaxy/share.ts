@@ -1,10 +1,16 @@
 import { toast } from "../ui/Toast";
+import { shareOrDownloadPng } from "../ui/share";
 
 const SERIF = '"Fraunces Variable", "Literata Variable", Georgia, "Times New Roman", serif';
 const SANS = '-apple-system, "Segoe UI", Arial, sans-serif';
 
 /** "My word galaxy": the live render framed as a 4:5 poster. */
-export async function shareGalaxy(source: HTMLCanvasElement, lit: number, total: number) {
+export async function shareGalaxy(
+  source: HTMLCanvasElement,
+  lit: number,
+  total: number,
+  renderFrame?: () => void,
+) {
   try {
     const W = 1080;
     const H = 1350;
@@ -15,12 +21,24 @@ export async function shareGalaxy(source: HTMLCanvasElement, lit: number, total:
     await document.fonts.load(`600 72px ${SERIF}`).catch(() => null);
     g.fillStyle = "#090c18";
     g.fillRect(0, 0, W, H);
+    // Render a fresh frame right before reading (preserveDrawingBuffer is false).
+    renderFrame?.();
     // Cover-fit the galaxy into the upper part of the poster.
     const box = { x: 0, y: 0, w: W, h: 1020 };
     const s = Math.max(box.w / source.width, box.h / source.height);
     const sw = box.w / s;
     const sh = box.h / s;
-    g.drawImage(source, (source.width - sw) / 2, (source.height - sh) / 2, sw, sh, box.x, box.y, box.w, box.h);
+    g.drawImage(
+      source,
+      (source.width - sw) / 2,
+      (source.height - sh) / 2,
+      sw,
+      sh,
+      box.x,
+      box.y,
+      box.w,
+      box.h,
+    );
     const fade = g.createLinearGradient(0, 760, 0, 1080);
     fade.addColorStop(0, "rgba(9,12,24,0)");
     fade.addColorStop(1, "rgba(9,12,24,1)");
@@ -45,23 +63,11 @@ export async function shareGalaxy(source: HTMLCanvasElement, lit: number, total:
     g.fillStyle = "rgba(243,236,223,.55)";
     const tag = "Слова в картинках. Подготовка к IELTS";
     g.fillText(tag, W - pad - g.measureText(tag).width, H - 28);
-    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
+    const blob = await new Promise<Blob | null>((r) =>
+      c.toBlob(r, "image/png"),
+    );
     if (!blob) throw new Error("no blob");
-    const file = new File([blob], "word-atlas-galaxy.png", { type: "image/png" });
-    if (navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file] });
-        return;
-      } catch (error) {
-        if ((error as { name?: string } | null)?.name === "AbortError") return;
-      }
-    }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = file.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    toast("Звёздная карта сохранена", "ok");
+    await shareOrDownloadPng(blob, "word-atlas-galaxy.png", "Звёздная карта сохранена");
   } catch {
     toast("Не удалось создать звёздную карту", "warn");
   }

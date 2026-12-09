@@ -164,10 +164,10 @@ try {
   await missingPage.route("**/atlas/entries/*.json*", (route) => route.fulfill({ status: 503, body: "unavailable" }));
   await missingPage.goto(app, { waitUntil: "networkidle" });
   await missingPage.getByRole("button", { name: "Начать занятие", exact: true }).click();
-  await missingPage.getByRole("button", { name: "Повторить загрузку", exact: true }).waitFor();
+  await missingPage.getByRole("button", { name: "Повторить", exact: true }).waitFor();
   assert.match(await missingPage.getByRole("alert").innerText(), /Не удалось загрузить/);
   await missingPage.unroute("**/atlas/entries/*.json*");
-  await missingPage.getByRole("button", { name: "Повторить загрузку", exact: true }).click();
+  await missingPage.getByRole("button", { name: "Повторить", exact: true }).click();
   await missingPage.getByRole("button", { name: "Запомнили", exact: true }).waitFor();
   await missing.close();
 

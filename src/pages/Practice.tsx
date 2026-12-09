@@ -1,11 +1,13 @@
 import { Headphones, Keyboard, RotateCcw, Type } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { prefetch, useAtlas } from "../atlas/context";
 import type { Entry } from "../atlas/types";
 import { play, stopAudio } from "../lib/audio";
+import { diffSpelling } from "../lib/diff";
 import { cue } from "../lib/sound";
-import { hashSeed, shuffle, plural } from "../lib/text";
-import { clean, correctCharacterCount, same, typingDelta, typingMetrics } from "../lib/typing";
+import { hashSeed, plural } from "../lib/text";
+import { accepts, acceptsSentence } from "../lib/spelling";
+import { clean, correctCharacterCount, practiceBatch, same, typingDelta, typingMetrics } from "../lib/typing";
 import { store, useStore } from "../store/store";
 import { AmbiencePicker } from "../ui/Ambience";
 import { Illustration } from "../ui/Illustration";
@@ -48,7 +50,7 @@ export function Practice() {
     setRound(null);
     setLoading(true);
     setError(null);
-    const ids = shuffle(source === "path" || source === "saved" ? pool : pool.slice(0, 60), hashSeed(String(Date.now()))).slice(0, 10);
+    const ids = practiceBatch(pool, hashSeed(String(Date.now())));
     const loaded = await prefetch(atlas, ids);
     setLoading(false);
     if (loaded.some((e) => !e)) {
@@ -133,53 +135,125 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
   const totalsRef = useRef({ typed: 0, correct: 0, accepted: 0, ms: 0 });
   const [totals, setTotals] = useState(totalsRef.current);
   const [done, setDone] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [note, setNote] = useState("");
   const started = useRef<number | null>(null);
-  const completed = useRef(false);
-  const nextTimer = useRef<number | undefined>(undefined);
+  const itemRef = useRef({ typed: 0, correct: 0 });
+  const skipped = useRef(0);
+  const locked = useRef(false);
+  const advancingRef = useRef(false);
+  const advanceTimer = useRef<number | null>(null);
+  const noteTimer = useRef<number | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const e = entries[i];
   const target = mode === "word" ? e.w : e.ex[0].en;
+  const fits = (typed: string) => (mode === "word" ? accepts(typed, target) : acceptsSentence(typed, target));
 
   useEffect(() => {
     setValue("");
+    setRevealed(false);
     started.current = null;
-    completed.current = false;
+    itemRef.current = { typed: 0, correct: 0 };
+    locked.current = false;
+    advancingRef.current = false;
     input.current?.focus();
     if (mode === "dictation") void play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent);
     if (mode === "word" && settings.autoplay) void play(atlas.audio(e, settings.accent), e.w, settings.accent);
   }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => {
-    window.clearTimeout(nextTimer.current);
-    stopAudio();
-  }, []);
+  useEffect(() => () => stopAudio(), []);
+  useEffect(
+    () => () => {
+      if (noteTimer.current) window.clearTimeout(noteTimer.current);
+      if (advanceTimer.current) window.clearTimeout(advanceTimer.current);
+    },
+    [],
+  );
+
+  const say = (text: string) => {
+    setNote(text);
+    if (noteTimer.current) window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(""), 4000);
+  };
 
   const onChange = (next: string) => {
-    if (done || completed.current) return;
+    if (done || revealed || locked.current || advancingRef.current) return;
     if (started.current === null && next) started.current = performance.now();
     const d = typingDelta(value, next, target);
     if (settings.sfx && d.total > 0) void cue("key");
     const t = totalsRef.current;
     totalsRef.current = { ...t, typed: t.typed + d.total, correct: t.correct + d.correct };
+    itemRef.current = { typed: itemRef.current.typed + d.total, correct: itemRef.current.correct + d.correct };
     setTotals(totalsRef.current);
     setValue(next);
-    if (clean(next).length >= clean(target).length && same(next.trimEnd(), target)) finishItem(next);
+    if (fits(next)) finishItem(next);
+  };
+
+  const advance = () => {
+    if (advancingRef.current) return;
+    advancingRef.current = true;
+    if (i + 1 >= entries.length) {
+      setDone(true);
+      const nt = totalsRef.current;
+      const m = typingMetrics(nt.correct, nt.typed, nt.accepted, nt.ms);
+      store.progress((p) => ({ ...p, typing: [...p.typing, { at: Date.now(), mode, items: entries.length, wpm: m.wpm, accuracy: m.accuracy }].slice(-500) }));
+    } else {
+      if (advanceTimer.current) window.clearTimeout(advanceTimer.current);
+      advanceTimer.current = window.setTimeout(() => {
+        advanceTimer.current = null;
+        setI((prev) => prev + 1);
+      }, 260);
+    }
   };
 
   const finishItem = (final: string) => {
-    if (completed.current) return;
-    completed.current = true;
+    if (locked.current || advancingRef.current) return;
+    locked.current = true;
     const ms = started.current ? performance.now() - started.current : 0;
-    const accepted = correctCharacterCount(final, target);
+    const exact = same(final.trimEnd(), target);
+    // `liter` for `litre` is the right answer spelled the other way: the item is
+    // correct even though the letters differ, so it earns its full length.
+    const accepted = exact ? correctCharacterCount(final, target) : Array.from(clean(target)).length;
+    if (!exact) say(`${final.trim()} и ${target} — одно и то же слово: засчитываются оба варианта написания.`);
     if (settings.sfx) void cue("correct");
     const t = totalsRef.current;
-    const nt = { ...t, accepted: t.accepted + accepted, ms: t.ms + ms };
+    const credit = exact ? 0 : Math.max(0, itemRef.current.typed - itemRef.current.correct);
+    const nt = { ...t, correct: t.correct + credit, accepted: t.accepted + accepted, ms: t.ms + ms };
     totalsRef.current = nt;
     setTotals(nt);
-    if (i + 1 >= entries.length) {
-      setDone(true);
-      const m = typingMetrics(nt.correct, nt.typed, nt.accepted, nt.ms);
-      store.progress((p) => ({ ...p, typing: [...p.typing, { at: Date.now(), mode, items: entries.length, wpm: m.wpm, accuracy: m.accuracy }].slice(-500) }));
-    } else nextTimer.current = window.setTimeout(() => setI(i + 1), 260);
+    advance();
+  };
+
+  const reveal = () => {
+    setRevealed(true);
+    // Revealing must not cost the learner the field they were typing in: Android
+    // closes the soft keyboard as soon as the focused input stops accepting text.
+    requestAnimationFrame(() => input.current?.focus());
+  };
+
+  const skipItem = () => {
+    if (locked.current || advancingRef.current) return;
+    locked.current = true;
+    skipped.current += 1;
+    // A revealed item is an attempt the learner could not produce, so it has to
+    // sit in the accuracy denominator: ten skips must not read as 100%.
+    const missing = Math.max(0, Array.from(clean(target)).length - itemRef.current.typed);
+    if (missing > 0) {
+      const t = totalsRef.current;
+      const nt = { ...t, typed: t.typed + missing };
+      totalsRef.current = nt;
+      setTotals(nt);
+    }
+    advance();
+  };
+
+  const onKeyDown = (ev: KeyboardEvent<HTMLInputElement>) => {
+    // Some Android IMEs report the action key only through keyCode.
+    if (ev.key !== "Enter" && ev.keyCode !== 13) return;
+    ev.preventDefault();
+    if (done || locked.current || advancingRef.current) return;
+    if (revealed) skipItem();
+    else if (fits(value)) finishItem(value);
+    else reveal();
   };
 
   const m = typingMetrics(totals.correct, totals.typed, totals.accepted, totals.ms);
@@ -194,7 +268,10 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
           <h1 className="display">
             {m.wpm} <small>WPM</small>
           </h1>
-          <p className="lede">Точность {m.accuracy}% · {plural(entries.length, "задание", "задания", "заданий")}</p>
+          <p className="lede">
+            Точность {m.accuracy}% · {plural(entries.length, "задание", "задания", "заданий")}
+            {skipped.current > 0 ? ` · Пропущено: ${skipped.current}` : ""}
+          </p>
           <div className="summary-actions">
             <button className="btn btn-ghost" onClick={onExit}>
               Назад
@@ -233,18 +310,25 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
         {mode !== "word" && (
           <p className="typing-ru">
             {mode === "dictation" && (
-              <button className="link" onClick={() => play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent)}>
+              <button
+                className="link"
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  void play(atlas.audio(e, "ex"), e.ex[0].en, settings.accent);
+                }}
+              >
                 Послушать ещё раз
               </button>
             )}
             {e.ex[0].ru}
           </p>
         )}
-        <p className={`typing-text ${mode === "word" ? "is-word" : ""} ${mode === "dictation" ? "is-hidden" : ""}`} lang="en" aria-hidden="true">
+        <p className={`typing-text ${mode === "word" ? "is-word" : ""} ${mode === "dictation" && !revealed ? "is-hidden" : ""}`} lang="en" aria-hidden="true">
           {chars.map((ch, k) => {
             const t = typed[k];
             const cls = t === undefined ? (k === typed.length ? "is-caret" : "") : same(t, ch) ? "is-ok" : "is-bad";
-            const show = mode === "dictation" && t === undefined ? (ch === " " ? " " : /[A-Za-z]/.test(ch) ? "·" : ch) : ch;
+            const show = mode === "dictation" && !revealed && t === undefined ? (ch === " " ? " " : /[A-Za-z]/.test(ch) ? "·" : ch) : ch;
             return (
               <span key={k} className={cls}>
                 {show}
@@ -252,11 +336,13 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
             );
           })}
         </p>
+        {revealed && value.trim().length > 0 && !fits(value) && <PracticeSpellDiff typed={value} expected={target} />}
         <input
           ref={input}
           className="typing-input"
           value={value}
           onChange={(ev) => onChange(ev.target.value)}
+          onKeyDown={onKeyDown}
           autoFocus
           autoCapitalize="off"
           autoCorrect="off"
@@ -264,10 +350,72 @@ function TypingRound({ mode, entries, onExit, onAgain }: { mode: Mode; entries: 
           spellCheck={false}
           aria-label="Введите ответ здесь"
         />
+        {note && (
+          <p className="muted typing-help" role="status">
+            {note}
+          </p>
+        )}
         <p className="muted typing-help">
-          {mode === "dictation" ? "Если не расслышали, нажмите «Послушать ещё раз»." : "Начните печатать. После верного ответа откроется следующее задание."} Задание {i + 1} из {entries.length}
+          {revealed ? (
+            <>
+              Ответ показан.
+              <button
+                className="btn btn-ghost"
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  skipItem();
+                }}
+              >
+                Следующее задание
+              </button>
+            </>
+          ) : (
+            <>
+              {mode === "dictation" ? "Если не расслышали, нажмите «Послушать ещё раз»." : "Начните печатать. После верного ответа откроется следующее задание."}
+              <button
+                className="link"
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  reveal();
+                }}
+              >
+                Показать ответ
+              </button>
+            </>
+          )}
+          Задание {i + 1} из {entries.length}
         </p>
       </section>
+    </div>
+  );
+}
+
+function PracticeSpellDiff({ typed, expected }: { typed: string; expected: string }) {
+  const diff = useMemo(() => diffSpelling(typed, expected), [typed, expected]);
+  return (
+    <div className="spell-diff spell-diff-practice" aria-label="Сравнение написания">
+      <div className="spell-diff-row">
+        <span className="spell-diff-label">Ваш вариант</span>
+        <span className="spell-diff-word" lang="en">
+          {diff.typed.map((tok, i) => (
+            <span key={i} className={`diff-ch diff-${tok.kind}`}>
+              {tok.ch}
+            </span>
+          ))}
+        </span>
+      </div>
+      <div className="spell-diff-row">
+        <span className="spell-diff-label">Правильно</span>
+        <span className="spell-diff-word" lang="en">
+          {diff.expected.map((tok, i) => (
+            <span key={i} className={`diff-ch diff-${tok.kind}`}>
+              {tok.ch}
+            </span>
+          ))}
+        </span>
+      </div>
     </div>
   );
 }

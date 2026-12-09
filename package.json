@@ -8,31 +8,34 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --import tsx --test src/**/*.test.ts && python3 scripts/package_public.py --self-test",
+    "test:py": "python3 -m unittest discover -s scripts -p 'test_*.py' -v",
+    "test:e2e": "node e2e/smoke.spec.mjs",
     "check:atlas": "node scripts/check-atlas.mjs",
     "check:ui": "node scripts/check-russian-ui.mjs",
     "build:atlas": "python3 scripts/atlas/build_ru.py",
     "render:cards": "node scripts/render-cards.mjs",
     "pack:public": "python3 scripts/package_public.py --out /tmp/word-atlas-public",
-    "format": "prettier --write src vite.config.ts scripts/*.mjs package.json tsconfig.json"
+    "format": "prettier --write src vite.config.ts scripts/*.mjs package.json tsconfig.json",
+    "format:check": "prettier --check src vite.config.ts scripts/*.mjs package.json tsconfig.json"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.0",
     "@fontsource-variable/literata": "^5.3.0",
-    "lucide-react": "^0.468.0",
+    "lucide-react": "^0.577.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "ts-fsrs": "^5.4.2"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "@types/react": "^19.2.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^4.7.0",
-    "playwright": "^1.64.1",
-    "prettier": "^3.9.10",
+    "playwright": "^1.65.2",
+    "prettier": "^3.10.2",
     "tsx": "^4.23.15",
     "typescript": "~5.9.3",
-    "vite": "^6.4.1"
+    "vite": "^6.4.6"
   },
   "private": true,
   "license": "MIT"

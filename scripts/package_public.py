@@ -23,11 +23,13 @@ EXPORT_MARKER = ".word-atlas-export"
 EXPORT_OWNER = b"word-atlas-public-export\n"
 TOP = {
     "README.md", "README.en.md", "LICENSE", "CONTENT_LICENSE.md", "CONTRIBUTING.md", "SECURITY.md",
+    "CODE_OF_CONDUCT.md", "CITATION.cff", "CHANGELOG.md",
     ".gitignore", "package.json", "package-lock.json", "tsconfig.json", "vite.config.ts", "index.html",
 }
-SCRIPTS = {"check-atlas.mjs", "check-russian-ui.mjs", "render-cards.mjs", "record-demo.mjs", "package_public.py"}
+SCRIPTS = {"check-atlas.mjs", "check-russian-ui.mjs", "render-cards.mjs", "record-demo.mjs", "package_public.py", "test_package_public.py"}
+E2E_SCRIPTS = {"smoke.spec.mjs"}
 ATLAS_SCRIPTS = {"common.py", "gen_text.py", "gen_images.py", "gen_brand.py", "gen_word_audio.py", "gen_sentence_audio.py", "gen_sfx.py", "gen_galaxy_audio.sh", "fix_blocked.py", "build_atlas.py", "build_ru.py", "test_build_ru.py", "build_sfx.py"}
-TEXT = {".ts", ".tsx", ".css", ".svg", ".md", ".json", ".jsonl", ".mjs", ".js", ".py", ".html", ".csv", ".yml", ".webmanifest", ""}
+TEXT = {".ts", ".tsx", ".css", ".svg", ".md", ".json", ".jsonl", ".mjs", ".js", ".py", ".html", ".csv", ".yml", ".yaml", ".cff", ".webmanifest", ""}
 PATTERNS = {
     "API credential pattern": re.compile(rb"\b(?:sk[_-][A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{25,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}|xi-[A-Za-z0-9]{20,})\b"),
     "private home path": re.compile(rb"(?:/Users/|/home/)[A-Za-z0-9_.-]+/|[A-Za-z]:\\Users\\"),
@@ -49,12 +51,23 @@ def allowed(rel: Path) -> bool:
         return rel.suffix in {".ts", ".tsx", ".css", ".svg"}
     if p[0] == "scripts":
         return (len(p) == 2 and p[1] in SCRIPTS) or (len(p) == 3 and p[1] == "atlas" and p[2] in ATLAS_SCRIPTS)
+    if p[0] == "e2e":
+        return len(p) == 2 and p[1] in E2E_SCRIPTS
     if p[0] == "docs":
         return (len(p) == 2 and rel.suffix == ".md") or (len(p) == 3 and p[1] == "assets" and rel.suffix in {".jpg", ".png", ".gif", ".webp", ".mp4"})
     if p[0] == "data":
         return (len(p) == 2 and p[1] in {"word-atlas.json", "word-atlas.csv", "word-atlas.ru.json", "word-atlas.ru.csv", "README.md"}) or (len(p) == 3 and p[1] == "ru" and re.fullmatch(r"part-\d{2}\.jsonl", p[2]) is not None)
-    if name in {".github/workflows/check.yml", ".github/workflows/pages.yml"}:
-        return True
+    if p[0] == ".github":
+        if name in {
+            ".github/workflows/check.yml",
+            ".github/workflows/pages.yml",
+            ".github/PULL_REQUEST_TEMPLATE.md",
+            ".github/dependabot.yml",
+        }:
+            return True
+        if len(p) == 3 and p[1] == "ISSUE_TEMPLATE" and rel.suffix in {".yml", ".yaml", ".md"}:
+            return True
+        return False
     if p[0] == "public":
         inner = p[1:]
         if len(inner) == 1:

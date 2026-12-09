@@ -15,13 +15,15 @@ test("context restoration rebuilds GPU resources with the latest star states and
   });
   let programs = 0;
   const buffers: Float32Array[] = [];
-  const gl = {
+  const gl = new Proxy({
     createShader: () => ({}), shaderSource() {}, compileShader() {}, getShaderParameter: () => true,
     createProgram: () => { programs++; return {}; }, attachShader() {}, linkProgram() {}, getProgramParameter: () => true,
     createVertexArray: () => ({}), bindVertexArray() {}, createBuffer: () => ({}), bindBuffer() {},
     bufferData: (_target: number, data: Float32Array) => buffers.push(data.slice()), bufferSubData() {},
     getAttribLocation: () => 0, enableVertexAttribArray() {}, vertexAttribPointer() {},
-  };
+    getUniformLocation: () => ({}), deleteBuffer() {}, deleteProgram() {}, deleteVertexArray() {}, isContextLost: () => false,
+    detachShader() {}, deleteShader() {},
+  }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
   class Canvas extends EventTarget {
     getContext() { return gl; }
     getBoundingClientRect() { return { width: 240, height: 240 }; }

@@ -445,6 +445,8 @@ export function importBackup(text: string): { ok: true; cards: number } | { ok: 
   if (data.progress.version !== 2) return { ok: false, error: "Эта версия прогресса в резервной копии не поддерживается." };
   const id = state.progress.datasetId;
   if (data.progress.datasetId !== id) return { ok: false, error: "Эта копия относится к другому словарю. Сначала выберите его в настройках." };
+  // Reject an unsupported inner version instead of letting sanitizeProgress empty it and overwrite real cards.
+  if (data.progress.version !== 2) return { ok: false, error: "Версия данных в копии не поддерживается. Ничего не изменено." };
   const progress = sanitizeProgress({ ...data.progress, session: null }, id);
   state = { ...state, progress, settings: { ...sanitizeSettings(data.settings), onboarded: true } };
   emit();

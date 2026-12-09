@@ -1,5 +1,5 @@
 import { ArrowRight, Flame, Keyboard, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { prefetch, useAtlas, useEntry } from "../atlas/context";
 import { go, openWord } from "../lib/router";
 import { cue } from "../lib/sound";
@@ -7,10 +7,11 @@ import { hashSeed, plural } from "../lib/text";
 import { buildSession, masteredCount, todayPlan } from "../store/session";
 import { isMastered } from "../store/srs";
 import { dayKey, store, useStore } from "../store/store";
-import { Galaxy } from "../galaxy/Galaxy";
 import { Highlight, Pronounce } from "../ui/EntryView";
 import { Illustration } from "../ui/Illustration";
 import { Ring } from "../ui/Ring";
+
+const Galaxy = lazy(() => import("../galaxy/Galaxy").then((m) => ({ default: m.Galaxy })));
 
 const BRAND = `${import.meta.env.BASE_URL}brand`;
 
@@ -33,12 +34,12 @@ export function streakOf(days: Record<string, { r: number }>) {
   return n;
 }
 
-export function Today() {
+export function Today({ paused = false }: { paused?: boolean }) {
   const atlas = useAtlas();
   const progress = useStore((s) => s.progress);
   const settings = useStore((s) => s.settings);
   const [time, setTime] = useState(Date.now);
-  const plan = useMemo(() => todayPlan(atlas, progress, settings), [atlas, progress, settings, time]);
+  const plan = useMemo(() => todayPlan(atlas, progress, settings, time), [atlas, progress, settings, time]);
   useEffect(() => {
     const refresh = () => setTime(Date.now());
     const now = Date.now();
@@ -61,17 +62,22 @@ export function Today() {
     const t = window.setTimeout(() => void prefetch(atlas, ids), 800);
     return () => window.clearTimeout(t);
   }, [atlas, firstIds]);
-  const now = new Date();
-  const today = progress.days[dayKey()];
+  const now = new Date(time);
+  const today = progress.days[dayKey(now)];
   const streak = streakOf(progress.days);
   const active = progress.session && !progress.session.finished ? progress.session : null;
   const total = plan.due.length + plan.fresh.length;
   const goal = settings.dailyNew + Math.min(plan.due.length, 60);
   const doneToday = today?.r ?? 0;
 
-  const start = (opts?: { reviewOnly?: boolean; extra?: number }) => {
+  const start = (opts?: { reviewOnly?: boolean; newOnly?: boolean; extra?: number }) => {
     if (!active) {
-      const s = buildSession(atlas, progress, opts?.extra ? { ...settings, dailyNew: (today?.n ?? 0) + opts.extra } : settings, { reviewOnly: opts?.reviewOnly });
+      const s = buildSession(
+        atlas,
+        progress,
+        opts?.extra ? { ...settings, dailyNew: (today?.n ?? 0) + opts.extra } : settings,
+        { reviewOnly: opts?.reviewOnly, newOnly: opts?.newOnly },
+      );
       if (!s.steps.length) return;
       store.progress((p) => ({ ...p, session: s }));
     }
@@ -154,9 +160,14 @@ export function Today() {
               </button>
             )}
             {!active && plan.due.length > 0 && plan.fresh.length > 0 && (
-              <button className="btn btn-glass" onClick={() => start({ reviewOnly: true })}>
-                Только повторение
-              </button>
+              <>
+                <button className="btn btn-glass" onClick={() => start({ reviewOnly: true })}>
+                  Только повторение
+                </button>
+                <button className="btn btn-glass" onClick={() => start({ newOnly: true })}>
+                  Только новые слова
+                </button>
+              </>
             )}
             {!active && total === 0 && (
               <button className="btn btn-glass" onClick={() => go({ page: "practice" })}>
@@ -208,14 +219,14 @@ export function Today() {
         </section>
 
         <LevelPath />
-        <GalaxyPanel learned={learned} total={atlas.count} />
+        <GalaxyPanel learned={learned} total={atlas.count} paused={paused} />
         <Topics />
       </div>
     </div>
   );
 }
 
-function GalaxyPanel({ learned, total }: { learned: number; total: number }) {
+function GalaxyPanel({ learned, total, paused }: { learned: number; total: number; paused: boolean }) {
   const today = useStore((s) => s.progress.days[dayKey()]);
   const ids = useStore((s) => s.progress.cards);
   const todayIds = useMemo(() => {
@@ -228,7 +239,13 @@ function GalaxyPanel({ learned, total }: { learned: number; total: number }) {
   void today;
   return (
     <section className="galaxy-panel" onClick={() => go({ page: "atlas", view: "galaxy" })} role="link" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && go({ page: "atlas", view: "galaxy" })}>
-      <Galaxy mode="mini" highlight={todayIds} />
+      {paused ? (
+        <div className="galaxy galaxy-mini" aria-hidden="true" />
+      ) : (
+        <Suspense fallback={<div className="galaxy galaxy-mini" aria-hidden="true" />}>
+          <Galaxy mode="mini" highlight={todayIds} paused={paused} />
+        </Suspense>
+      )}
       <div className="galaxy-panel-copy">
         <p className="eyebrow eyebrow-light">Ваша звёздная карта слов</p>
         <h3>

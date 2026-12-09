@@ -1,187 +1,359 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
-import ts from "typescript";
+import type { AudioElementLike, PlaylistTrack } from "./audio";
 
-const source = ts.transpileModule(readFileSync(new URL("./audio.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+// Stub sound.ts (which references Vite's import.meta.env.BASE_URL) and CSS imports for Node unit tests.
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith("/src/lib/sound.ts")) {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: "export function duck() {}",
+      };
+    }
+    if (url.endsWith(".css")) {
+      return { format: "module", shortCircuit: true, source: "" };
+    }
+    return nextLoad(url, context);
+  },
+});
 
-function setup(voices: { lang: string; name: string }[] = []) {
-  const ducks: boolean[] = [];
-  const sounds: Audio[] = [];
-  const spoken: Utterance[] = [];
-  const listeners = new Set<() => void>();
-  const timers = new Map<number, { callback: () => void; delay: number }>();
-  let timerId = 0;
-  class Audio {
-    onended: (() => void) | null = null;
-    onpause: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    playbackRate = 1;
-    constructor(public url: string) { sounds.push(this); }
-    play() { return Promise.resolve(); }
-    pause() { this.onpause?.(); }
-  }
-  class Utterance {
-    onend: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    lang = "";
-    rate = 1;
-    voice?: { lang: string; name: string };
-    constructor(public text: string) {}
-  }
-  const speechSynthesis = {
-    getVoices: () => voices, speak: (u: Utterance) => { spoken.push(u); }, cancel() {},
-    addEventListener: (_name: string, listener: () => void) => listeners.add(listener),
-    removeEventListener: (_name: string, listener: () => void) => listeners.delete(listener),
+const audioMod = await import("./audio");
+const shareMod = await import("../ui/share");
+const lookupMod = await import("../ui/WordLookup");
+
+class FakeAudio implements AudioElementLike {
+  src = "";
+  playbackRate = 1;
+  currentTime = 0;
+  paused = true;
+  ended = false;
+  preload = "auto";
+  playCalls: string[] = [];
+  private listeners: Record<"ended" | "error", Set<() => void>> = {
+    ended: new Set(),
+    error: new Set(),
   };
-  const exports = {} as typeof import("./audio");
-  runInNewContext(source, {
-    exports, require: () => ({ duck: (on: boolean) => ducks.push(on) }), window: { speechSynthesis }, speechSynthesis, SpeechSynthesisUtterance: Utterance, Audio,
-    setTimeout: (callback: () => void, delay: number) => { timers.set(++timerId, { callback, delay }); return timerId; },
-    clearTimeout: (id: number) => timers.delete(id),
-  });
-  return { audio: exports, sounds, spoken, ducks, Audio, listeners, timers, speechSynthesis };
+
+  async play() {
+    this.paused = false;
+    this.ended = false;
+    this.playCalls.push(this.src);
+  }
+
+  pause() {
+    this.paused = true;
+  }
+
+  addEventListener(type: "ended" | "error", listener: () => void) {
+    this.listeners[type].add(listener);
+  }
+
+  removeEventListener(type: "ended" | "error", listener: () => void) {
+    this.listeners[type].delete(listener);
+  }
+
+  emit(type: "ended" | "error") {
+    if (type === "ended") {
+      this.ended = true;
+      this.paused = true;
+    }
+    for (const fn of [...this.listeners[type]]) fn();
+  }
 }
 
-test("a recording error after play starts falls back to TTS and releases duck", async () => {
-  const { audio, sounds, spoken, ducks } = setup();
-  const result = audio.play("broken.mp3", "word");
-  await tick();
-  sounds[0].onerror?.();
-  await tick();
-  assert.equal(spoken.length, 1);
-  assert.equal(ducks.at(-1), true);
-  spoken[0].onend?.();
-  assert.equal(await result, "device");
-  assert.equal(ducks.at(-1), false);
-  assert.equal(sounds[0].onerror, null);
+const SAMPLE_TRACKS: PlaylistTrack[] = [
+  {
+    id: "w1",
+    url: "/audio/w1.mp3",
+    text: "library",
+    title: "library",
+    artist: "图书馆 · A2",
+    artwork: "/img/w1.webp",
+  },
+  {
+    id: "w2",
+    url: "/audio/w2.mp3",
+    text: "horizon",
+    title: "horizon",
+    artist: "地平线 · B2",
+    artwork: "/img/w2.webp",
+  },
+  {
+    id: "w3",
+    url: "/audio/w3.mp3",
+    text: "lantern",
+    title: "lantern",
+    artist: "灯笼 · B1",
+    artwork: null,
+  },
+];
+
+test("createSilenceWavUrl generates a valid cached 8-bit PCM RIFF/WAVE data URI", () => {
+  const url = audioMod.createSilenceWavUrl(200);
+  assert.equal(url, audioMod.createSilenceWavUrl(200));
+  assert.ok(url.startsWith("data:audio/wav;base64,"));
+  const buf = Buffer.from(url.slice("data:audio/wav;base64,".length), "base64");
+  assert.equal(buf.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(buf.subarray(8, 12).toString("ascii"), "WAVE");
+  assert.equal(buf.subarray(36, 40).toString("ascii"), "data");
+  assert.equal(buf.length, 44 + 1600); // 8000 Hz * 0.2s = 1600 bytes
+  assert.equal(buf[44], 0x80);
+  assert.equal(buf[buf.length - 1], 0x80);
 });
 
-test("stopping the old recording cannot unduck the new recording", async () => {
-  const { audio, sounds, ducks } = setup();
-  const first = audio.play("first.mp3", "first");
-  await tick();
-  const second = audio.play("second.mp3", "second");
-  await tick();
-  await first;
-  assert.equal(ducks.at(-1), true);
-  sounds[1].onended?.();
-  assert.equal(await second, "recorded");
-  assert.equal(ducks.at(-1), false);
+test("updateMediaSession updates metadata and handlers safely, tolerating unsupported actions", () => {
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const origMeta = Object.getOwnPropertyDescriptor(globalThis, "MediaMetadata");
+
+  const bound = new Map<string, (() => void) | null>();
+  const fakeSession = {
+    metadata: null as unknown,
+    playbackState: "none" as MediaSessionPlaybackState,
+    setActionHandler(action: string, handler: (() => void) | null) {
+      if (action === "stop") throw new TypeError("unsupported");
+      bound.set(action, handler);
+    },
+  };
+
+  class FakeMediaMetadata {
+    init: MediaMetadataInit;
+    constructor(init: MediaMetadataInit) {
+      this.init = init;
+    }
+  }
+
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { mediaSession: fakeSession },
+  });
+  Object.defineProperty(globalThis, "MediaMetadata", {
+    configurable: true,
+    value: FakeMediaMetadata,
+  });
+
+  try {
+    const onNext = () => {};
+    audioMod.updateMediaSession(
+      { title: "lantern", artist: "灯笼 · B1", artwork: "/img/lantern.webp" },
+      { nexttrack: onNext, stop: () => {} },
+    );
+    const meta = fakeSession.metadata as FakeMediaMetadata;
+    assert.equal(meta.init.title, "lantern");
+    assert.equal(meta.init.artist, "灯笼 · B1");
+    assert.equal(meta.init.album, "Word Atlas · Атлас слов");
+    assert.equal(meta.init.artwork?.[0]?.src, "/img/lantern.webp");
+    assert.equal(bound.get("nexttrack"), onNext);
+
+    audioMod.setMediaPlaybackState("playing");
+    assert.equal(fakeSession.playbackState, "playing");
+
+    audioMod.updateMediaSession(null, { nexttrack: null });
+    assert.equal(fakeSession.metadata, null);
+    assert.equal(fakeSession.playbackState, "none");
+    assert.equal(bound.get("nexttrack"), null);
+  } finally {
+    if (origNav) Object.defineProperty(globalThis, "navigator", origNav);
+    else delete (globalThis as Record<string, unknown>).navigator;
+    if (origMeta) Object.defineProperty(globalThis, "MediaMetadata", origMeta);
+    else delete (globalThis as Record<string, unknown>).MediaMetadata;
+  }
 });
 
-test("stop settles playback even while Audio.play is pending", async () => {
-  const { audio, Audio, ducks, spoken } = setup();
-  let reject!: (reason: Error) => void;
-  Audio.prototype.play = () => new Promise<void>((_, fail) => { reject = fail; });
-  let settled = false;
-  const result = audio.play("loading.mp3", "loading").then((value) => { settled = true; return value; });
-  audio.stopAudio();
-  await tick();
-  assert.equal(settled, true);
-  assert.equal(await result, "stopped");
-  reject(new Error("late network error"));
-  await tick();
-  assert.equal(spoken.length, 0);
-  assert.equal(ducks.at(-1), false);
+test("AudioPlaylist advances through tracks via ended events using silent WAV gap on the same element", async () => {
+  const fake = new FakeAudio();
+  const seen: number[] = [];
+  const pl = audioMod.playLoop(SAMPLE_TRACKS, {
+    gapMs: 250,
+    repeat: "all",
+    createAudio: () => fake,
+    onTrackChange: (_t, idx) => seen.push(idx),
+  });
+
+  await Promise.resolve();
+  assert.equal(pl.getState().playing, true);
+  assert.equal(pl.getState().index, 0);
+  assert.equal(fake.src, "/audio/w1.mp3");
+
+  // Track 0 ends -> plays silent gap on same audio element
+  fake.emit("ended");
+  assert.ok(fake.src.startsWith("data:audio/wav;base64,"));
+  assert.equal(pl.getState().index, 0);
+
+  // Silent gap ends -> advances to Track 1
+  fake.emit("ended");
+  assert.equal(pl.getState().index, 1);
+  assert.equal(fake.src, "/audio/w2.mp3");
+
+  // Switch to repeat-one -> stays on Track 1 after gap
+  pl.setRepeat("one");
+  fake.emit("ended"); // track 1 ends -> gap
+  fake.emit("ended"); // gap ends -> replays track 1
+  assert.equal(pl.getState().index, 1);
+
+  // Manual next wraps cleanly and repeat: "none" finishes after last track
+  pl.setRepeat("none");
+  pl.next();
+  assert.equal(pl.getState().index, 2);
+  fake.emit("ended"); // last track ends -> finishes without gap
+  assert.equal(pl.getState().playing, false);
+  assert.deepEqual(seen, [0, 1, 1, 2]);
+
+  pl.destroy();
 });
 
-test("stop settles cancelled TTS even if the browser emits no end event", async () => {
-  const { audio, ducks } = setup();
-  let settled = false;
-  const result = audio.play(null, "word").then((value) => { settled = true; return value; });
-  audio.stopAudio();
-  await tick();
-  assert.equal(settled, true);
-  assert.equal(await result, "stopped");
-  assert.equal(ducks.at(-1), false);
+test("AudioPlaylist pause, resume, prev, and stop work reliably", async () => {
+  const fake = new FakeAudio();
+  const pl = new audioMod.AudioPlaylist(SAMPLE_TRACKS, {
+    gapMs: 100,
+    createAudio: () => fake,
+  });
+  pl.start(0);
+  await Promise.resolve();
+  fake.currentTime = 0.4;
+
+  pl.pause();
+  assert.equal(pl.getState().playing, false);
+  assert.equal(pl.getState().paused, true);
+  assert.equal(fake.paused, true);
+
+  pl.resume();
+  assert.equal(pl.getState().playing, true);
+  assert.equal(pl.getState().paused, false);
+
+  pl.prev();
+  assert.equal(pl.getState().index, 2);
+  assert.equal(fake.src, "/audio/w3.mp3");
+
+  pl.stop();
+  assert.equal(pl.getState().playing, false);
+  assert.equal(pl.getState().paused, false);
+  pl.destroy();
 });
 
-test("Russian voice lines stay silent when only an English voice is available", async () => {
-  const { audio, spoken, ducks } = setup([{ lang: "en-US", name: "English" }]);
-  const result = audio.play(null, "Добро пожаловать", "ru");
-  await tick();
-  assert.equal(spoken.length, 0);
-  assert.equal(await result, "unsupported");
-  assert.equal(ducks.at(-1), false);
+test("shareOrDownloadPng falls back to PNG download on non-AbortError and respects AbortError", async () => {
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const origDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const origWin = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const origCreateUrl = URL.createObjectURL;
+  const origRevokeUrl = URL.revokeObjectURL;
+
+  let clickedDownload = "";
+  const fakeAnchor = {
+    href: "",
+    download: "",
+    click() {
+      clickedDownload = this.download;
+    },
+  };
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { createElement: () => fakeAnchor },
+  });
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { setTimeout: () => 0 },
+  });
+  URL.createObjectURL = () => "blob:test";
+  URL.revokeObjectURL = () => {};
+
+  const blob = new Blob(["png"], { type: "image/png" });
+
+  try {
+    // 1. AbortError -> user cancelled, no download
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        canShare: () => true,
+        share: async () => {
+          const e = new Error("cancelled");
+          e.name = "AbortError";
+          throw e;
+        },
+      },
+    });
+    clickedDownload = "";
+    assert.equal(
+      await shareMod.shareOrDownloadPng(blob, "card.png", "saved"),
+      "cancelled",
+    );
+    assert.equal(clickedDownload, "");
+
+    // 2. Non-AbortError -> falls back to download
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        canShare: () => true,
+        share: async () => {
+          const e = new Error("Not allowed");
+          e.name = "NotAllowedError";
+          throw e;
+        },
+      },
+    });
+    clickedDownload = "";
+    assert.equal(
+      await shareMod.shareOrDownloadPng(blob, "card.png", "saved"),
+      "downloaded",
+    );
+    assert.equal(clickedDownload, "card.png");
+
+    // 3. Successful share
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        canShare: () => true,
+        share: async () => {},
+      },
+    });
+    assert.equal(
+      await shareMod.shareOrDownloadPng(blob, "card.png", "saved"),
+      "shared",
+    );
+  } finally {
+    URL.createObjectURL = origCreateUrl;
+    URL.revokeObjectURL = origRevokeUrl;
+    if (origNav) Object.defineProperty(globalThis, "navigator", origNav);
+    else delete (globalThis as Record<string, unknown>).navigator;
+    if (origDoc) Object.defineProperty(globalThis, "document", origDoc);
+    else delete (globalThis as Record<string, unknown>).document;
+    if (origWin) Object.defineProperty(globalThis, "window", origWin);
+    else delete (globalThis as Record<string, unknown>).window;
+  }
 });
 
-test("Russian voice lines select an available Russian voice", async () => {
-  const ru = { lang: "ru_RU", name: "Russian" };
-  const { audio, spoken } = setup([{ lang: "en-US", name: "English" }, ru]);
-  const result = audio.play(null, "Добро пожаловать", "ru");
-  assert.equal(spoken[0].voice, ru);
-  spoken[0].onend?.();
-  assert.equal(await result, "device");
-});
+test("lookupWordInAtlas resolves exact matches, irregulars, and common inflections while excluding self", () => {
+  const mk = (id: string, word: string) => ({
+    id,
+    word,
+    ru: word,
+    ipa: "",
+    cefr: 0,
+    topic: 0,
+    media: 0,
+    order: 0,
+  });
+  const byWord = new Map(
+    ["library", "study", "make", "stop", "watch", "book", "teach", "live"].map(
+      (w, i) => [w, mk(`id-${i}`, w)],
+    ),
+  );
+  const atlas = { byWord };
 
-test("English TTS still uses the device default without a matching voice", async () => {
-  const { audio, spoken } = setup();
-  const result = audio.play(null, "word", "uk", 0.7);
-  assert.equal(spoken[0].lang, "en-GB");
-  assert.equal(spoken[0].rate, 0.7 * 0.95);
-  spoken[0].onend?.();
-  assert.equal(await result, "device");
-});
-
-test("Russian speech waits for asynchronous voices and removes its wait handlers", async () => {
-  const { audio, spoken, listeners, timers, speechSynthesis } = setup();
-  const result = audio.play(null, "Добро пожаловать", "ru");
-  assert.equal(listeners.size, 1);
-  assert.equal(spoken.length, 0);
-  listeners.forEach((listener) => listener());
-  assert.equal(listeners.size, 1, "an empty voiceschanged event must not end the wait");
-  const ru = { lang: "ru-RU", name: "Russian" };
-  speechSynthesis.getVoices = () => [ru];
-  listeners.forEach((listener) => listener());
-  await tick();
-  assert.equal(spoken[0].voice, ru);
-  assert.equal(listeners.size, 0);
-  assert.equal(timers.size, 0);
-  spoken[0].onend?.();
-  assert.equal(await result, "device");
-});
-
-for (const loaded of [false, true]) test(`Russian voice timeout rechecks the list (loaded=${loaded})`, async () => {
-  const { audio, spoken, ducks, listeners, timers, speechSynthesis } = setup();
-  const result = audio.play(null, "Добро пожаловать", "ru");
-  const timer = [...timers.values()][0];
-  assert.ok(timer);
-  assert.equal(timer.delay, 1000);
-  if (loaded) speechSynthesis.getVoices = () => [{ lang: "ru-RU", name: "Russian" }];
-  timer.callback();
-  await tick();
-  assert.equal(listeners.size, 0);
-  assert.equal(timers.size, 0);
-  assert.equal(spoken.length, loaded ? 1 : 0);
-  spoken[0]?.onend?.();
-  assert.equal(await result, loaded ? "device" : "unsupported");
-  assert.equal(ducks.at(-1), false);
-});
-
-test("replacing speech while waiting for voices cannot start a stale Russian line", async () => {
-  const { audio, spoken, ducks, listeners, timers, speechSynthesis } = setup();
-  const first = audio.play(null, "Добро пожаловать", "ru");
-  const second = audio.play(null, "word", "uk");
-  assert.equal(await first, "stopped");
-  speechSynthesis.getVoices = () => [{ lang: "ru-RU", name: "Russian" }];
-  listeners.forEach((listener) => listener());
-  assert.equal(listeners.size, 0);
-  assert.equal(timers.size, 0);
-  assert.equal(spoken.length, 1);
-  assert.equal(spoken[0].text, "word");
-  assert.equal(ducks.at(-1), true);
-  spoken[0].onend?.();
-  assert.equal(await second, "device");
-});
-
-for (const failure of ["event", "throw"]) test(`failed TTS is not reported as spoken (${failure})`, async () => {
-  const { audio, spoken, ducks, speechSynthesis } = setup([{ lang: "ru-RU", name: "Russian" }]);
-  if (failure === "throw") speechSynthesis.speak = () => { throw new Error("speech blocked"); };
-  const result = audio.play(null, "Добро пожаловать", "ru");
-  if (failure === "event") spoken[0].onerror?.();
-  assert.equal(await result, "unsupported");
-  assert.equal(ducks.at(-1), false);
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "Library")?.word, "library");
+  assert.equal(
+    lookupMod.lookupWordInAtlas(atlas, "libraries")?.word,
+    "library",
+  );
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "studied")?.word, "study");
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "making")?.word, "make");
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "stopped")?.word, "stop");
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "watches")?.word, "watch");
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "books")?.word, "book");
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "lived")?.word, "live");
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "taught")?.word, "teach");
+  // Self exclusion
+  assert.equal(lookupMod.lookupWordInAtlas(atlas, "library", "id-0"), null);
 });

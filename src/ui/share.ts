@@ -7,6 +7,7 @@ const SANS = '-apple-system, "Segoe UI", Arial, sans-serif';
 function loadImage(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
+    img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
     img.onerror = reject;
     img.src = src;
@@ -28,7 +29,14 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
   return lines;
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -45,7 +53,10 @@ export async function renderWordCard(atlas: Atlas, e: Entry) {
   c.width = W;
   c.height = H;
   const ctx = c.getContext("2d")!;
-  await Promise.all([document.fonts.load(`600 120px ${SERIF}`), document.fonts.load(`italic 400 40px ${SERIF}`)]).catch(() => null);
+  await Promise.all([
+    document.fonts.load(`600 120px ${SERIF}`),
+    document.fonts.load(`italic 400 40px ${SERIF}`),
+  ]).catch(() => null);
 
   ctx.fillStyle = "#F3ECDF";
   ctx.fillRect(0, 0, W, H);
@@ -71,7 +82,7 @@ export async function renderWordCard(atlas: Atlas, e: Entry) {
   let y = pad + art * 0.65 + 120;
   ctx.fillStyle = "#1E2640";
   ctx.font = `600 ${e.w.length > 12 ? 92 : 120}px ${SERIF}`;
-  ctx.fillText(e.w, pad, y);
+  ctx.fillText(e.w, pad, y, art);
   y += 62;
   ctx.font = `400 34px ${SANS}`;
   ctx.fillStyle = "#6B6F80";
@@ -115,26 +126,58 @@ export async function renderWordCard(atlas: Atlas, e: Entry) {
   return c;
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "name" in err &&
+    (err as { name: unknown }).name === "AbortError"
+  );
+}
+
+/**
+ * Share a PNG blob via Web Share API when supported; if the user cancels
+ * (`AbortError`), do nothing, otherwise gracefully fall back to downloading the PNG.
+ */
+export async function shareOrDownloadPng(
+  blob: Blob,
+  filename: string,
+  savedMessage: string,
+  title?: string,
+): Promise<"shared" | "cancelled" | "downloaded"> {
+  const file = new File([blob], filename, { type: "image/png" });
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.canShare?.({ files: [file] }) &&
+    typeof navigator.share === "function"
+  ) {
+    try {
+      await navigator.share(
+        title ? { files: [file], title } : { files: [file] },
+      );
+      return "shared";
+    } catch (err) {
+      if (isAbortError(err)) return "cancelled";
+      /* Non-AbortError (e.g. NotAllowedError / DataError): fall back to file download */
+    }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(savedMessage, "ok");
+  return "downloaded";
+}
+
 export async function shareWord(atlas: Atlas, e: Entry) {
   try {
     const canvas = await renderWordCard(atlas, e);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
+    const blob = await new Promise<Blob | null>((r) =>
+      canvas.toBlob(r, "image/png"),
+    );
     if (!blob) throw new Error("no blob");
-    const file = new File([blob], `word-atlas-${e.id}.png`, { type: "image/png" });
-    if (navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: e.w });
-        return;
-      } catch (error) {
-        if ((error as { name?: string } | null)?.name === "AbortError") return;
-      }
-    }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = file.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    toast("Карточка сохранена", "ok");
+    await shareOrDownloadPng(blob, `word-atlas-${e.id}.png`, "Карточка сохранена", e.w);
   } catch {
     toast("Не удалось создать карточку. Попробуйте ещё раз", "warn");
   }
