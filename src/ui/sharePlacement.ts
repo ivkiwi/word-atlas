@@ -27,14 +27,13 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
-  const chars = Array.from(text);
   const lines: string[] = [];
   let line = "";
-  for (const ch of chars) {
-    const next = line + ch;
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
     if (ctx.measureText(next).width > maxWidth && line) {
       lines.push(line);
-      line = ch;
+      line = word;
     } else {
       line = next;
     }
@@ -243,8 +242,11 @@ export async function renderPlacementCard(result: PlacementResult, date = new Da
 
   const rowStartY = cardY + 114;
   const rowGap = 70;
-  const barX = cardX + 216;
-  const barW = cardW - 356;
+  // Russian level names are wider than the original layout allowed: place the pill and bars after the widest one.
+  ctx.font = `500 22px ${SANS}`;
+  const pillX = cardX + 94 + Math.max(...result.levels.map((lv) => ctx.measureText(lv.name).width)) + 12;
+  const barX = pillX + 56 + 16;
+  const barW = cardX + cardW - 140 - barX;
   const barH = 22;
 
   result.levels.forEach((lv, i) => {
@@ -256,7 +258,7 @@ export async function renderPlacementCard(result: PlacementResult, date = new Da
     ctx.font = `700 26px ${MONO}`;
     ctx.fillText(lv.code, cardX + 42, ry + 18);
 
-    // Chinese name
+    // Level name
     ctx.fillStyle = isStart ? "#E8B65A" : "rgba(242, 235, 221, 0.56)";
     ctx.font = `500 22px ${SANS}`;
     ctx.fillText(lv.name, cardX + 94, ry + 17);
@@ -264,7 +266,7 @@ export async function renderPlacementCard(result: PlacementResult, date = new Da
     // Recommended start indicator pill
     if (isStart) {
       ctx.save();
-      roundRect(ctx, cardX + 146, ry - 5, 56, 28, 14);
+      roundRect(ctx, pillX, ry - 5, 56, 28, 14);
       ctx.fillStyle = "rgba(232, 182, 90, 0.22)";
       ctx.fill();
       ctx.strokeStyle = "rgba(232, 182, 90, 0.65)";
@@ -273,7 +275,7 @@ export async function renderPlacementCard(result: PlacementResult, date = new Da
       ctx.fillStyle = "#F7DA97";
       ctx.font = `600 16px ${SANS}`;
       ctx.textAlign = "center";
-      ctx.fillText("старт", cardX + 174, ry + 15);
+      ctx.fillText("старт", pillX + 28, ry + 15);
       ctx.restore();
       ctx.textAlign = "left";
     }

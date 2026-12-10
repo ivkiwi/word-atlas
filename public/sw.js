@@ -15,7 +15,7 @@ function cssURLs(css, url) {
 async function saveShell(request, response) {
   const body = response.clone();
   const cache = await caches.open(SHELL);
-  await cache.put(request, response);
+  await put(SHELL, request, response);
   const url = new URL(request.url || request);
   if (url.pathname.endsWith("/index.json")) {
     const index = await body.json().catch(() => null);
@@ -26,13 +26,20 @@ async function saveShell(request, response) {
   } else {
     const base = self.registration.scope;
     const keep = htmlURLs(await body.text(), base);
-    for (const asset of [...keep]) {
-      if (!new URL(asset).pathname.endsWith(".css")) continue;
-      const css = await caches.match(asset, { cacheName: SHELL }) || await fetch(asset, { cache: "no-cache" }).catch(() => null);
-      // Keep old assets if we cannot establish the current stylesheet's dependencies.
-      if (!css?.ok) return;
-      for (const dependency of cssURLs(await css.clone().text(), asset)) keep.add(dependency);
-      await cache.put(asset, css);
+    // Lazy route chunks and their CSS are referenced only from JS, so follow JS too.
+    // Iterating the Set also visits the assets added inside the loop.
+    for (const asset of keep) {
+      const path = new URL(asset).pathname;
+      const isCSS = path.endsWith(".css");
+      if (!isCSS && !path.endsWith(".js")) continue;
+      const hit = await caches.match(asset, { cacheName: SHELL });
+      const res = hit || await fetch(asset, { cache: "no-cache" }).catch(() => null);
+      // Keep old assets if we cannot establish the current build's dependencies.
+      if (!res?.ok) return;
+      const text = await res.clone().text();
+      const dependencies = isCSS ? cssURLs(text, asset) : [...text.matchAll(/assets\/[\w.-]+\.(?:js|css)/g)].map((m) => new URL(m[0], base).href);
+      for (const dependency of dependencies) keep.add(dependency);
+      if (!hit) await put(SHELL, asset, res);
     }
     const prefix = new URL("assets/", base).href;
     for (const key of await cache.keys())
@@ -57,10 +64,10 @@ async function precache() {
       await cache.addAll([...fonts]);
     }
     if (new URL(url).pathname.endsWith("/index.json")) await saveShell(url, res);
-    else await cache.put(url, res);
+    else await put(SHELL, url, res);
   }));
   await saveShell(base, page.clone());
-  await cache.put(new URL("index.html", base), page);
+  await put(SHELL, new URL("index.html", base), page);
 }
 
 self.addEventListener("install", (event) => event.waitUntil(precache().then(() => self.skipWaiting())));

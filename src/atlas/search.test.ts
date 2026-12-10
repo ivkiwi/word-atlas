@@ -111,6 +111,7 @@ test("fuzzy fallback recovers English typos and skips short or Cyrillic queries"
   assert.deepEqual(searchAtlas(typoAtlas, "wxyd"), []);
   assert.deepEqual(searchAtlas(typoAtlas, "wn"), []);
   assert.deepEqual(searchAtlas(typoAtlas, "ветр"), []);
+  assert.deepEqual(searchAtlas(typoAtlas, "win猫"), []);
 });
 
 test("exact, prefix and substring hits outrank fuzzy matches without duplicates", () => {

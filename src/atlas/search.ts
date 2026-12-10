@@ -104,8 +104,8 @@ export function searchAtlas(atlas: Atlas, raw: string, limit = 40): WordRef[] {
     }
     if (score > 0) hits.push([score, w]);
   }
-  // Typo fallback works on English spelling only; a Cyrillic query has nothing to misspell there.
-  if (q.length >= 3 && hits.length < 5 && !/\p{Script=Cyrillic}/u.test(q)) {
+  // Typo fallback works on English spelling only.
+  if (q.length >= 3 && hits.length < 5 && /^[a-z][a-z' ./-]*$/.test(q)) {
     const maxDist = q.length <= 5 ? 1 : 2;
     const seen = new Set(hits.map((h) => h[1].id));
     for (const w of atlas.words) {

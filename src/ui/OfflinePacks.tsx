@@ -134,6 +134,9 @@ export function OfflinePacks() {
     });
   }, [atlas, accent]);
 
+  // A new data revision makes the service worker drop old entry chunks, so a pack saved for it no longer counts.
+  const packKey = (level: string) => `${atlas.id}:${atlas.rev ?? ""}:${level}`;
+
   const cancelDownload = () => {
     abortRef.current?.abort();
   };
@@ -195,15 +198,9 @@ export function OfflinePacks() {
             succeeded += 1;
           } else {
             const res = await fetch(absUrl, { signal });
-            if (res.ok && res.status === 200) {
+            // Count a file only once it is in the cache, so a full disk is not reported as saved.
+            if (res.ok && res.status === 200 && cache && (await cache.put(req, res).then(() => true, () => false))) {
               succeeded += 1;
-              if (cache) {
-                try {
-                  await cache.put(req, res.clone());
-                } catch {
-                  /* ignore quota errors */
-                }
-              }
             } else {
               failed += 1;
             }
@@ -243,7 +240,7 @@ export function OfflinePacks() {
 
     const accentLabel = accent === "uk" ? "британское" : "американское";
     if (failed === 0 || succeeded / total >= 0.8) {
-      const key = `${atlas.id}:${group.level}`;
+      const key = packKey(group.level);
       const next: Record<string, CachedPackInfo> = {
         ...packs,
         [key]: { accent, at: Date.now(), cached: succeeded, total },
@@ -303,7 +300,7 @@ export function OfflinePacks() {
 
       <div className="offline-grid">
         {groups.map((g) => {
-          const record = packs[`${atlas.id}:${g.level}`];
+          const record = packs[packKey(g.level)];
           const isBusy = active?.level === g.level;
           const isOtherBusy = Boolean(active && !isBusy);
           const pct = isBusy && active ? Math.min(100, Math.round((active.done / Math.max(1, active.total)) * 100)) : 0;
