@@ -56,6 +56,8 @@ export interface Atlas {
   id: string;
   name: string;
   kind: "open" | "private";
+  /** Data revision of the open atlas; entry chunk URLs carry it as `?v=`. */
+  rev?: string;
   count: number;
   examples: number;
   illustrated: number;

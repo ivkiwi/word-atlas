@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Atlas, IndexRow, WordRef } from "./types";
-import { searchAtlas } from "./search";
+import { damerauLevenshtein, searchAtlas } from "./search";
 
 const words = [
   { id: "library", word: "library", ru: "сущ. библиотека; читальный зал", order: 0 },
@@ -84,4 +84,41 @@ test("keeps English matches ahead of exact Russian meaning matches", () => {
     { id: "cat", word: "cat", search: "кошка", order: 4 },
   ] as WordRef[];
   assert.deepEqual(searchAtlas({ words } as Atlas, "CAT").map((w) => w.id), ["cat", "cater", "catalogue", "bobcat", "meaning"]);
+});
+
+const ref = (id: string, word: string, ru: string, order: number) => ({ id, word, ru, order }) as WordRef;
+
+test("damerauLevenshtein treats adjacent transposition as one edit and enforces maxDist", () => {
+  assert.equal(damerauLevenshtein("recieve", "receive", 2), 1);
+  assert.equal(damerauLevenshtein("enviroment", "environment", 2), 1);
+  assert.equal(damerauLevenshtein("acomodate", "accommodate", 2), 2);
+  assert.ok(damerauLevenshtein("xyz", "wind", 1) > 1);
+});
+
+test("fuzzy fallback recovers English typos and skips short or Cyrillic queries", () => {
+  const typoAtlas = {
+    words: [
+      ref("environment", "environment", "сущ. окружающая среда", 0),
+      ref("accommodate", "accommodate", "гл. вмещать", 1),
+      ref("receive", "receive", "гл. получать", 2),
+      ref("wind", "wind", "сущ. ветер", 3),
+    ],
+  } as Atlas;
+  assert.equal(searchAtlas(typoAtlas, "enviroment")[0]?.id, "environment");
+  assert.equal(searchAtlas(typoAtlas, "recieve")[0]?.id, "receive");
+  assert.equal(searchAtlas(typoAtlas, "acomodate")[0]?.id, "accommodate");
+  assert.equal(searchAtlas(typoAtlas, "wnid")[0]?.id, "wind");
+  assert.deepEqual(searchAtlas(typoAtlas, "wxyd"), []);
+  assert.deepEqual(searchAtlas(typoAtlas, "wn"), []);
+  assert.deepEqual(searchAtlas(typoAtlas, "ветр"), []);
+});
+
+test("exact, prefix and substring hits outrank fuzzy matches without duplicates", () => {
+  const rankAtlas = {
+    words: [ref("firm", "firm", "сущ. фирма", 0), ref("from", "from", "предл. из", 1), ref("inform", "inform", "гл. сообщать", 2), ref("format", "format", "сущ. формат", 3), ref("form", "form", "сущ. форма", 4)],
+  } as Atlas;
+  const res = searchAtlas(rankAtlas, "form").map((w) => w.id);
+  assert.deepEqual(res.slice(0, 3), ["form", "format", "inform"]);
+  assert.ok(res.includes("from") && res.includes("firm"));
+  assert.equal(new Set(res).size, res.length);
 });

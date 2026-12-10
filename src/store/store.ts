@@ -34,16 +34,28 @@ export interface TypingRound {
   accuracy: number;
 }
 
+export interface RevLogEntry {
+  id: string;
+  g: Grade;
+  at: number;
+}
+
+export const REVLOG_MAX = 5000;
+
 export interface Progress {
   version: 2;
   datasetId: string;
   cards: Record<string, CardState>;
   bookmarks: string[];
+  /** Words explicitly marked "already known / mastered" by the learner. */
+  known?: string[];
   days: Record<string, DayStat>;
   typing: TypingRound[];
   session: ActiveSession | null;
   /** Rolling list of recent mistakes, newest first. */
   mistakes: string[];
+  /** Compact FSRS review log, capped at the latest 5,000 entries. */
+  revlog?: RevLogEntry[];
 }
 
 export interface Settings {
@@ -73,7 +85,7 @@ export const defaultSettings: Settings = {
   startLevel: 0,
   onboarded: false,
   dataset: "open",
-  ambience: "stars",
+  ambience: "off",
   ambienceVolume: 0.45,
   splash: true,
 };
@@ -159,7 +171,17 @@ export function sanitizeProgress(v: unknown, datasetId: string): Progress {
   if (!isObj(v) || v.version !== 2) return out;
   if (isObj(v.cards)) for (const [k, c] of Object.entries(v.cards)) if (validCard(c)) out.cards[k] = c;
   if (Array.isArray(v.bookmarks)) out.bookmarks = v.bookmarks.filter((x): x is string => typeof x === "string").slice(0, 20000);
+  if (Array.isArray(v.known)) {
+    const cleanKnown = [...new Set(v.known.filter((x): x is string => typeof x === "string"))].slice(0, 20000);
+    if (cleanKnown.length) out.known = cleanKnown;
+  }
   if (Array.isArray(v.mistakes)) out.mistakes = v.mistakes.filter((x): x is string => typeof x === "string").slice(0, 300);
+  if (Array.isArray(v.revlog)) {
+    const cleanRevlog = v.revlog
+      .filter((r): r is RevLogEntry => isObj(r) && typeof r.id === "string" && [1, 2, 3, 4].includes(r.g as number) && num(r.at, 0))
+      .slice(-REVLOG_MAX);
+    if (cleanRevlog.length) out.revlog = cleanRevlog;
+  }
   if (isObj(v.days))
     for (const [k, d] of Object.entries(v.days))
       if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isObj(d) && num(d.n, 0) && num(d.r, 0) && num(d.c, 0) && num(d.t, 0))
@@ -234,6 +256,7 @@ function emit() {
 
 function scheduleSave() {
   dirty = true;
+  if (typeof window === "undefined") return;
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(flush, 250);
 }
@@ -414,6 +437,29 @@ export function toggleBookmark(id: string) {
     ...p,
     bookmarks: p.bookmarks.includes(id) ? p.bookmarks.filter((x) => x !== id) : [id, ...p.bookmarks],
   }));
+}
+
+export function isKnown(p: Progress, id: string) {
+  return !!p.known?.includes(id);
+}
+
+export function toggleKnown(id: string) {
+  store.progress((p) => {
+    const cur = p.known ?? [];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [id, ...cur];
+    const out: Progress = { ...p, mistakes: p.mistakes.filter((x) => x !== id) };
+    if (next.length) out.known = next;
+    else delete out.known;
+    return out;
+  });
+}
+
+export function clearKnown() {
+  store.progress((p) => {
+    const out: Progress = { ...p };
+    delete out.known;
+    return out;
+  });
 }
 
 /* ---------- backup ---------- */

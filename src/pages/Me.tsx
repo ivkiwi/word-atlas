@@ -5,8 +5,11 @@ import { plural } from "../lib/text";
 import { exportAnkiCsv } from "../store/anki";
 import { applySpellSetting } from "../store/session";
 import { isMastered } from "../store/srs";
-import { backupFilename, dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
+import { backupFilename, clearKnown, dayKey, exportBackup, importBackup, resetProgress, store, useStore, type Settings } from "../store/store";
+import { Heatmap } from "../ui/Heatmap";
+import { OfflinePacks } from "../ui/OfflinePacks";
 import { toast } from "../ui/Toast";
+import "../styles/me-extras.css";
 import { streakOf } from "./Today";
 
 export function Me({ privateAvailable }: { privateAvailable: boolean }) {
@@ -111,13 +114,11 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
         </div>
       </dl>
 
-      <div className="me-grid">
-        <section className="panel">
-          <h3 className="eyebrow">Последние 20 недель</h3>
-          <Heatmap days={progress.days} />
-          <p className="muted">Каждая клетка — один день. Чем темнее цвет, тем больше ответов. В долговременной памяти — слова со стабильностью запоминания не менее 21 дня.</p>
-        </section>
+      <section className="panel starlight-panel">
+        <Heatmap days={progress.days} />
+      </section>
 
+      <div className="me-grid">
         <section className="panel">
           <h3 className="eyebrow">Повторения на ближайшие 7 дней</h3>
           <ol className="forecast">
@@ -263,7 +264,7 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
         </section>
 
         <section className="panel">
-          <h3 className="eyebrow">Данные</h3>
+          <h3 className="eyebrow">Данные и офлайн</h3>
           <p className="muted">Прогресс хранится только в браузере этого устройства. Чтобы перенести его, экспортируйте резервную копию и импортируйте на другом устройстве.</p>
           {saveError && <p className="warn-text">Браузер не может сохранить прогресс: возможно, включён приватный режим или заполнено хранилище. Экспортируйте резервную копию.</p>}
           <div className="data-actions">
@@ -289,6 +290,27 @@ export function Me({ privateAvailable }: { privateAvailable: boolean }) {
               <RotateCcw size={18} /> Сбросить прогресс
             </button>
           </div>
+          {(progress.known?.length ?? 0) > 0 && (
+            <div className="known-row">
+              <span>
+                Отмечено как известные: <b>{progress.known!.length}</b>
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost known-row-btn"
+                onClick={() => {
+                  const count = progress.known?.length ?? 0;
+                  if (confirm(`Вернуть ${plural(count, "слово", "слова", "слов")} из «Уже знаю» в изучение?`)) {
+                    clearKnown();
+                    toast("Слова снова в изучении", "ok");
+                  }
+                }}
+              >
+                Вернуть в изучение
+              </button>
+            </div>
+          )}
+          <OfflinePacks />
         </section>
       </div>
     </div>
@@ -314,27 +336,5 @@ function Toggle({ label, on, set }: { label: string; on: boolean; set: (v: boole
       <input type="checkbox" role="switch" checked={on} onChange={(e) => set(e.target.checked)} />
       <span className="switch" aria-hidden="true" />
     </label>
-  );
-}
-
-function Heatmap({ days }: { days: Record<string, { r: number }> }) {
-  const weeks = 20;
-  const end = new Date();
-  const start = new Date();
-  start.setDate(end.getDate() - (weeks * 7 - 1) - end.getDay());
-  const cells: { k: string; v: number; future: boolean }[] = [];
-  const d = new Date(start);
-  for (let i = 0; i < (weeks + 1) * 7; i++) {
-    const k = dayKey(d);
-    cells.push({ k, v: days[k]?.r ?? 0, future: d > end });
-    d.setDate(d.getDate() + 1);
-  }
-  const lvl = (v: number) => (v === 0 ? 0 : v < 10 ? 1 : v < 25 ? 2 : v < 50 ? 3 : 4);
-  return (
-    <div className="heatmap" role="img" aria-label="Календарь активности">
-      {cells.map((c) => (
-        <span key={c.k} className={`h${c.future ? "x" : lvl(c.v)}`} title={`${c.k} · ответов: ${c.v}`} />
-      ))}
-    </div>
   );
 }

@@ -1,14 +1,24 @@
-import { Bookmark, BookmarkCheck, Lightbulb, Share2 } from "lucide-react";
+import {
+  Bookmark,
+  BookmarkCheck,
+  CheckCircle2,
+  Lightbulb,
+  Share2,
+} from "lucide-react";
+import { useEffect } from "react";
 import type { Entry, WordRef } from "../atlas/types";
 import { useAtlas } from "../atlas/context";
 import { splitHighlight, splitPair, plural } from "../lib/text";
 import { formatInterval, isMastered } from "../store/srs";
-import { toggleBookmark, useStore } from "../store/store";
+import { isKnown, toggleBookmark, toggleKnown, useStore } from "../store/store";
 import { Illustration } from "./Illustration";
 import { Speak } from "./Speak";
 import { shareWord } from "./share";
+import { toast } from "./Toast";
 import { openWord } from "../lib/router";
 import { InteractiveSentence } from "./WordLookup";
+
+const DEFAULT_TITLE = "Word Atlas · Атлас английских слов";
 
 export function Highlight({ text, word }: { text: string; word: string }) {
   const parts = splitHighlight(text, word);
@@ -72,7 +82,20 @@ export function EntryView({
   const ref = atlas.byId.get(entry.id);
   const card = useStore((s) => s.progress.cards[entry.id]);
   const saved = useStore((s) => s.progress.bookmarks.includes(entry.id));
+  const known = useStore((s) => isKnown(s.progress, entry.id));
   const accent = useStore((s) => s.settings.accent);
+  const firstRu = entry.senses[0]?.ru ?? "";
+
+  useEffect(() => {
+    if (mode !== "detail" || typeof document === "undefined") return;
+    document.title = firstRu
+      ? `${entry.w} (${firstRu}) · Word Atlas`
+      : `${entry.w} · Word Atlas`;
+    return () => {
+      document.title = DEFAULT_TITLE;
+    };
+  }, [mode, entry.w, firstRu]);
+
   const topicIdx = atlas.topics.findIndex((t) => t[0] === entry.topic);
   const topic = atlas.topics[topicIdx];
   const exUrls = [atlas.audio(entry, "ex"), atlas.audio(entry, "ex2")];
@@ -91,7 +114,24 @@ export function EntryView({
   const famLinks = entry.fam.map(lookupRelation);
   const synLinks = entry.syn.map(lookupRelation);
   const antLinks = entry.ant.map(lookupRelation);
-  const status = card ? (isMastered(card) ? "Освоено" : "Изучается") : null;
+  const status = known
+    ? "Уже знаю"
+    : card
+      ? isMastered(card)
+        ? "Освоено"
+        : "Изучается"
+      : null;
+
+  const handleToggleKnown = () => {
+    const next = !known;
+    toggleKnown(entry.id);
+    toast(
+      next
+        ? `«${entry.w}» отмечено как известное и не попадёт в уроки`
+        : `«${entry.w}» снова в изучении`,
+      next ? "ok" : "info",
+    );
+  };
 
   return (
     <article className={`entry entry-${mode}`}>
@@ -105,14 +145,49 @@ export function EntryView({
               {entry.cefr}
             </span>
             {topic && <span className="chip">{topic[1]}</span>}
-            {status && <span className={`chip chip-status ${status === "Освоено" ? "is-done" : ""}`}>{status}</span>}
+            {status && (
+              <span
+                className={`chip chip-status ${
+                  status === "Уже знаю"
+                    ? "is-known"
+                    : status === "Освоено"
+                      ? "is-done"
+                      : ""
+                }`}
+              >
+                {status}
+              </span>
+            )}
           </div>
           {mode === "detail" && (
             <div className="entry-actions">
-              <button className={`icon-btn ${saved ? "is-on" : ""}`} onClick={() => toggleBookmark(entry.id)} aria-pressed={saved} aria-label={saved ? "Убрать из избранного" : "Избранное"} title={saved ? "Убрать из избранного" : "Избранное"}>
+              <button
+                type="button"
+                className={`icon-btn known-btn ${known ? "is-on" : ""}`}
+                onClick={handleToggleKnown}
+                aria-pressed={known}
+                aria-label={known ? "Снять отметку «Уже знаю»" : "Уже знаю это слово (не показывать в уроках)"}
+                title={known ? "Снять отметку «Уже знаю»" : "Уже знаю это слово (не показывать в уроках)"}
+              >
+                <CheckCircle2 size={19} />
+              </button>
+              <button
+                type="button"
+                className={`icon-btn ${saved ? "is-on" : ""}`}
+                onClick={() => toggleBookmark(entry.id)}
+                aria-pressed={saved}
+                aria-label={saved ? "Убрать из избранного" : "Избранное"}
+                title={saved ? "Убрать из избранного" : "Избранное"}
+              >
                 {saved ? <BookmarkCheck size={19} /> : <Bookmark size={19} />}
               </button>
-              <button className="icon-btn" onClick={() => shareWord(atlas, entry)} aria-label="Создать карточку для публикации" title="Создать карточку для публикации">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => shareWord(atlas, entry)}
+                aria-label="Создать карточку для публикации"
+                title="Создать карточку для публикации"
+              >
                 <Share2 size={19} />
               </button>
             </div>

@@ -73,10 +73,19 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function trim(name, max) {
+// No fixed media cap: offline packs need whole CEFR levels. When the browser runs out of quota,
+// drop the oldest quarter of media (images and audio) and retry the write once.
+async function put(name, request, response) {
   const cache = await caches.open(name);
-  const keys = await cache.keys();
-  for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
+  try {
+    await cache.put(request, response.clone());
+  } catch (error) {
+    if (error?.name !== "QuotaExceededError") throw error;
+    const media = await caches.open(MEDIA);
+    const keys = await media.keys();
+    await Promise.all(keys.slice(0, Math.ceil(keys.length / 4)).map((key) => media.delete(key)));
+    await cache.put(request, response);
+  }
 }
 
 async function partial(response, range) {
@@ -135,7 +144,7 @@ self.addEventListener("fetch", (event) => {
       const res = hit || await fetch(full);
       if (!hit && res.status === 200 && res.type === "basic") {
         const copy = res.clone();
-        event.waitUntil(caches.open(name).then((c) => c.put(full, copy)).then(() => name === MEDIA && trim(MEDIA, 1500)));
+        event.waitUntil(put(name, full, copy));
       }
       return range && res.status === 200 ? partial(res, range) : res;
     }),

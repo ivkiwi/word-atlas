@@ -7,6 +7,7 @@ import {
   Play,
   Repeat,
   Repeat1,
+  RotateCcw,
   Search,
   SkipBack,
   SkipForward,
@@ -33,11 +34,13 @@ import {
 } from "../lib/audio";
 import { morphFrom } from "../lib/motion";
 import { go, openWord, type Route } from "../lib/router";
-import { isMastered } from "../store/srs";
-import { useStore } from "../store/store";
-import { Illustration } from "../ui/Illustration";
 import { searchAtlas } from "../atlas/search";
+import { cue } from "../lib/sound";
 import { plural } from "../lib/text";
+import { buildSession } from "../store/session";
+import { isMastered } from "../store/srs";
+import { store, useStore } from "../store/store";
+import { Illustration } from "../ui/Illustration";
 import { Speak } from "../ui/Speak";
 import "../styles/lookup.css";
 
@@ -45,13 +48,14 @@ const Galaxy = lazy(() =>
   import("../galaxy/Galaxy").then((m) => ({ default: m.Galaxy })),
 );
 
-type Status = "all" | "new" | "learning" | "mastered" | "saved";
+type Status = "all" | "new" | "learning" | "mastered" | "saved" | "mistakes";
 const STATUS: [Status, string][] = [
   ["all", "Все"],
   ["new", "Не изучалось"],
   ["learning", "Изучается"],
   ["mastered", "Освоено"],
   ["saved", "Избранное"],
+  ["mistakes", "Ошибки"],
 ];
 
 type View = "grid" | "list" | "galaxy";
@@ -70,9 +74,13 @@ export function AtlasPage({
   route: Extract<Route, { page: "atlas" }>;
 }) {
   const atlas = useAtlas();
-  const cards = useStore((s) => s.progress.cards);
-  const bookmarks = useStore((s) => s.progress.bookmarks);
-  const accent = useStore((s) => s.settings.accent);
+  const progress = useStore((s) => s.progress);
+  const settings = useStore((s) => s.settings);
+  const cards = progress.cards;
+  const bookmarks = progress.bookmarks;
+  const known = progress.known;
+  const mistakes = progress.mistakes;
+  const accent = settings.accent;
   const [q, setQ] = useState(route.q ?? "");
   const deferredQ = useDeferredValue(q);
   const [status, setStatus] = useState<Status>("all");
@@ -118,24 +126,71 @@ export function AtlasPage({
     }
   }, [view]);
 
+  const savedSet = useMemo(() => {
+    const out = new Set<string>();
+    for (const id of bookmarks) if (atlas.byId.has(id)) out.add(id);
+    return out;
+  }, [bookmarks, atlas]);
+
+  const knownSet = useMemo(() => new Set(known ?? []), [known]);
+
+  const validMistakes = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const id of mistakes) {
+      if (atlas.byId.has(id) && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }, [mistakes, atlas]);
+
+  const mistakeSet = useMemo(() => new Set(validMistakes), [validMistakes]);
+  const mistakeBatch = useMemo(() => validMistakes.slice(0, 30), [validMistakes]);
+
   const list = useMemo(() => {
-    const saved = new Set(bookmarks);
-    const ti = topic ? atlas.topics.findIndex((t) => t[0] === topic) : -1;
-    const li = level ? atlas.cefr.indexOf(level) : -1;
     const base = deferredQ.trim()
       ? searchAtlas(atlas, deferredQ, 5000)
       : atlas.words;
+    if (view === "galaxy") return base;
+    const ti = topic ? atlas.topics.findIndex((t) => t[0] === topic) : -1;
+    const li = level ? atlas.cefr.indexOf(level) : -1;
     return base.filter((w) => {
       if (ti >= 0 && w.topic !== ti) return false;
       if (li >= 0 && w.cefr !== li) return false;
       const c = cards[w.id];
-      if (status === "new") return !c;
-      if (status === "learning") return !!c && !isMastered(c);
-      if (status === "mastered") return isMastered(c);
-      if (status === "saved") return saved.has(w.id);
+      const k = knownSet.has(w.id);
+      if (status === "new") return !c && !k;
+      if (status === "learning") return !!c && !isMastered(c) && !k;
+      if (status === "mastered") return isMastered(c) || k;
+      if (status === "saved") return savedSet.has(w.id);
+      if (status === "mistakes") return mistakeSet.has(w.id);
       return true;
     });
-  }, [atlas, deferredQ, topic, level, status, cards, bookmarks]);
+  }, [
+    atlas,
+    deferredQ,
+    view,
+    topic,
+    level,
+    status,
+    cards,
+    knownSet,
+    savedSet,
+    mistakeSet,
+  ]);
+
+  const startMistakesReview = () => {
+    if (mistakeBatch.length === 0) return;
+    const session = buildSession(atlas, progress, settings, {
+      ids: mistakeBatch,
+    });
+    if (!session.steps.length) return;
+    store.progress((p) => ({ ...p, session }));
+    if (settings.sfx) void cue("start");
+    go({ page: "learn" });
+  };
 
   const setFilter = (patch: Partial<Extract<Route, { page: "atlas" }>>) =>
     go({ page: "atlas", topic, level, view: route.view, ...patch }, null, true);
@@ -298,17 +353,39 @@ export function AtlasPage({
         )}
         <div className="filters-row">
           {view !== "galaxy" && (
-            <div className="segmented" role="group" aria-label="Прогресс изучения">
-              {STATUS.map(([k, label]) => (
-                <button
-                  key={k}
-                  className={status === k ? "is-on" : ""}
-                  onClick={() => setStatus(k)}
-                  aria-pressed={status === k}
-                >
-                  {label}
-                </button>
-              ))}
+            <div
+              className="segmented status-segmented"
+              role="group"
+              aria-label="Прогресс изучения"
+            >
+              {STATUS.map(([k, label]) => {
+                const count =
+                  k === "saved"
+                    ? savedSet.size
+                    : k === "mistakes"
+                      ? validMistakes.length
+                      : null;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    className={status === k ? "is-on" : ""}
+                    onClick={() => setStatus(k)}
+                    aria-pressed={status === k}
+                  >
+                    <span>{label}</span>
+                    {count !== null && (
+                      <span
+                        className={`status-count ${
+                          k === "mistakes" && count > 0 ? "is-alert" : ""
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
           <span className="result-count">
@@ -364,6 +441,28 @@ export function AtlasPage({
             </button>
           </div>
         </div>
+        {view !== "galaxy" &&
+          status === "mistakes" &&
+          validMistakes.length > 0 && (
+            <div className="mistakes-bar" role="region" aria-label="Повторение ошибок">
+              <div className="mistakes-bar-copy">
+                <strong>Ошибки · {plural(validMistakes.length, "слово", "слова", "слов")}</strong>
+                <span>
+                  {validMistakes.length > 30
+                    ? "Сначала повторим 30 последних ошибок"
+                    : "Пройдите трудные слова ещё раз, чтобы закрепить их"}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="mistakes-review-btn"
+                onClick={startMistakesReview}
+              >
+                <RotateCcw size={15} />
+                <span>Повторить ошибки ({mistakeBatch.length})</span>
+              </button>
+            </div>
+          )}
       </div>
 
       {view === "galaxy" ? (
@@ -441,12 +540,26 @@ export function AtlasPage({
       ) : list.length === 0 ? (
         <div className="empty">
           <img src={`${import.meta.env.BASE_URL}brand/empty.webp`} alt="" />
-          <p>Здесь пока нет слов. Попробуйте изменить фильтры.</p>
+          <p>
+            {status === "mistakes" && validMistakes.length === 0
+              ? "Ошибок пока нет. Слова, в которых вы ошибётесь в упражнениях, появятся здесь."
+              : status === "saved" && savedSet.size === 0
+                ? "В избранном пока пусто. Откройте карточку слова и нажмите на закладку в правом верхнем углу."
+                : "Здесь пока нет слов. Попробуйте изменить фильтры."}
+          </p>
         </div>
       ) : view === "grid" ? (
-        <VirtualGrid items={list} cards={cards} />
+        <VirtualGrid
+          items={list}
+          cards={cards}
+          knownSet={knownSet}
+        />
       ) : (
-        <VirtualList items={list} cards={cards} />
+        <VirtualList
+          items={list}
+          cards={cards}
+          knownSet={knownSet}
+        />
       )}
 
       {listenOpen && listenState && currentTrack && (
@@ -599,9 +712,11 @@ function useWidth(ref: React.RefObject<HTMLDivElement | null>) {
 function VirtualGrid({
   items,
   cards,
+  knownSet,
 }: {
   items: WordRef[];
   cards: Record<string, { s: number; st: number }>;
+  knownSet: Set<string>;
 }) {
   const atlas = useAtlas();
   const box = useRef<HTMLDivElement>(null);
@@ -622,11 +737,12 @@ function VirtualGrid({
         const w = items[r * cols + c];
         if (!w) break;
         const card = cards[w.id];
-        const st = card
-          ? card.st === 2 && card.s >= 21
+        const st =
+          knownSet.has(w.id) || (card && card.st === 2 && card.s >= 21)
             ? "is-mastered"
-            : "is-learning"
-          : "";
+            : card
+              ? "is-learning"
+              : "";
         visible.push(
           <button
             key={w.id}
@@ -673,9 +789,11 @@ function VirtualGrid({
 function VirtualList({
   items,
   cards,
+  knownSet,
 }: {
   items: WordRef[];
   cards: Record<string, { s: number; st: number }>;
+  knownSet: Set<string>;
 }) {
   const atlas = useAtlas();
   const accent = useStore((s) => s.settings.accent);
@@ -686,6 +804,12 @@ function VirtualList({
     <div ref={box} className="vlist" style={{ height: items.length * rowH }}>
       {items.slice(a, b).map((w, i) => {
         const card = cards[w.id];
+        const dotState =
+          knownSet.has(w.id) || (card && card.st === 2 && card.s >= 21)
+            ? "is-mastered"
+            : card
+              ? "is-learning"
+              : "";
         return (
           <div
             key={w.id}
@@ -707,9 +831,7 @@ function VirtualList({
             </span>
             <span className="row-ipa ipa">{w.ipa}</span>
             <span className="row-ru">{w.ru}</span>
-            <span
-              className={`row-dot ${card ? (card.st === 2 && card.s >= 21 ? "is-mastered" : "is-learning") : ""}`}
-            />
+            <span className={`row-dot ${dotState}`} />
             <Speak
               url={atlas.audio(w, accent)}
               text={w.word}

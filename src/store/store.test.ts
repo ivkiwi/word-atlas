@@ -45,7 +45,7 @@ const settingsKey = "word-atlas:settings";
 const profilesKey = "word-atlas:profiles";
 saved.set(settingsKey, JSON.stringify({ accent: "us", onboarded: true }));
 saved.set(key, JSON.stringify({ version: 2, datasetId, bookmarks: ["legacy"] }));
-const { sanitizeProgress, sanitizeSettings, sanitizeProfiles, defaultSettings, emptyProgress, store, flush, importBackup, toggleBookmark, backupFilename } = await import("./store");
+const { sanitizeProgress, sanitizeSettings, sanitizeProfiles, defaultSettings, emptyProgress, store, flush, importBackup, toggleBookmark, backupFilename, REVLOG_MAX } = await import("./store");
 store.useDataset(datasetId);
 const initial = store.get();
 const initialWrites = [...writes];
@@ -505,4 +505,39 @@ test("corrupt profile registry JSON does not block saving the active profile", (
     assert.equal(JSON.parse(saved.get(`${prefix}settings`)!).dailyNew, 30);
     assert.equal(saved.get(profilesKey), "{invalid JSON");
   }
+});
+
+test("defaultSettings disables ambience by default to avoid eager first-click audio downloads", () => {
+  assert.equal(defaultSettings.ambience, "off");
+  assert.equal(sanitizeSettings({}).ambience, "off");
+});
+
+test("sanitizeProgress validates revlog entries, caps at 5000, and omits when empty", () => {
+  const empty = sanitizeProgress({ version: 2, revlog: [] }, "x");
+  assert.equal("revlog" in empty, false, "empty revlog should be omitted");
+
+  const mixed = sanitizeProgress(
+    {
+      version: 2,
+      revlog: [
+        { id: "w1", g: 3, at: 1000 },
+        { id: "bad-grade", g: 0, at: 1001 },
+        { id: "bad-grade2", g: 5, at: 1002 },
+        { id: "bad-time", g: 2, at: -1 },
+        { id: 123, g: 3, at: 1003 },
+        { id: "w2", g: 1, at: 2000 },
+      ],
+    },
+    "x",
+  );
+  assert.deepEqual(mixed.revlog, [
+    { id: "w1", g: 3, at: 1000 },
+    { id: "w2", g: 1, at: 2000 },
+  ]);
+
+  const huge = Array.from({ length: REVLOG_MAX + 50 }, (_, i) => ({ id: `w${i}`, g: 3 as const, at: i + 1 }));
+  const capped = sanitizeProgress({ version: 2, revlog: huge }, "x");
+  assert.equal(capped.revlog?.length, REVLOG_MAX);
+  assert.equal(capped.revlog?.[0].id, "w50");
+  assert.equal(capped.revlog?.[REVLOG_MAX - 1].id, `w${REVLOG_MAX + 49}`);
 });

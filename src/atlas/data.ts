@@ -75,6 +75,7 @@ export async function loadOpenAtlas(): Promise<Atlas> {
     id: idx.id,
     name: idx.name,
     kind: "open",
+    rev: idx.rev,
     count: idx.count,
     examples: idx.examples,
     illustrated: idx.illustrated,
