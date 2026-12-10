@@ -35,7 +35,7 @@ async function saveShell(request, response) {
       const hit = await caches.match(asset, { cacheName: SHELL });
       const res = hit || await fetch(asset, { cache: "no-cache" }).catch(() => null);
       // Keep old assets if we cannot establish the current build's dependencies.
-      if (!res?.ok) return;
+      if (!res?.ok) return false;
       const text = await res.clone().text();
       const dependencies = isCSS ? cssURLs(text, asset) : [...text.matchAll(/assets\/[\w.-]+\.(?:js|css)/g)].map((m) => new URL(m[0], base).href);
       for (const dependency of dependencies) keep.add(dependency);
@@ -45,10 +45,10 @@ async function saveShell(request, response) {
     for (const key of await cache.keys())
       if (key.url.startsWith(prefix) && !keep.has(key.url)) await cache.delete(key);
   }
+  return true;
 }
 
 async function precache() {
-  const cache = await caches.open(SHELL);
   const base = self.registration.scope;
   const page = await fetch(new URL("./", base), { cache: "no-cache" });
   if (!page.ok) throw new Error("Could not cache the app shell");
@@ -60,13 +60,17 @@ async function precache() {
     if (!res.ok) throw new Error(`Could not cache ${url}`);
     if (new URL(url).pathname.endsWith(".css")) {
       const css = await res.clone().text();
-      const fonts = new Set(cssURLs(css, url));
-      await cache.addAll([...fonts]);
+      await Promise.all([...new Set(cssURLs(css, url))].map(async (font) => {
+        const res = await fetch(font);
+        if (!res.ok) throw new Error(`Could not cache ${font}`);
+        await put(SHELL, font, res);
+      }));
     }
     if (new URL(url).pathname.endsWith("/index.json")) await saveShell(url, res);
     else await put(SHELL, url, res);
   }));
-  await saveShell(base, page.clone());
+  // A missing lazy chunk must fail the install, or offline pages would lack their code.
+  if (!(await saveShell(base, page.clone()))) throw new Error("Could not cache the app's code");
   await put(SHELL, new URL("index.html", base), page);
 }
 

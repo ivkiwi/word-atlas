@@ -239,7 +239,8 @@ export function OfflinePacks() {
     }
 
     const accentLabel = accent === "uk" ? "британское" : "американское";
-    if (failed === 0 || succeeded / total >= 0.8) {
+    // «Сохранено» only for complete packs: a missed entry chunk leaves those words without cards offline.
+    if (failed === 0) {
       const key = packKey(group.level);
       const next: Record<string, CachedPackInfo> = {
         ...packs,
@@ -247,12 +248,7 @@ export function OfflinePacks() {
       };
       writePacks(next);
       setPacks(next);
-      toast(
-        failed === 0
-          ? `Пакет ${group.level} сохранён (${accentLabel} произношение, файлов: ${succeeded})`
-          : `Пакет ${group.level} сохранён (доступно ${succeeded} из ${total})`,
-        "ok",
-      );
+      toast(`Пакет ${group.level} сохранён (${accentLabel} произношение, файлов: ${succeeded})`, "ok");
     } else {
       toast(`Пакет ${group.level} загружен не полностью: сохранено ${succeeded} из ${total}`, "warn");
     }
